@@ -256,7 +256,7 @@ function sanitizeVehicle(v: Partial<ThreeWheelerLoan['vehicle']>) {
     model: clampStr(v.model, 80, '3-Wheeler'),
     fuelType,
     year: Math.round(clampNum(v.year, 1995, 2040, new Date().getFullYear())),
-    rtoNumber: clampStr(v.rtoNumber, 30, '').toUpperCase().slice(0, 30),
+    rtoNumber: normalizeRtoKey(clampStr(v.rtoNumber, 30, '')).slice(0, 30),
     chassisLast6: clampStr(v.chassisLast6, 16, '').toUpperCase().slice(0, 16),
     onRoadPrice: roundINR(clampNum(v.onRoadPrice, 0, 5000000, 0)),
     downPayment: roundINR(clampNum(v.downPayment, 0, 5000000, 0)),
@@ -1076,8 +1076,8 @@ export async function cloudCreateLoan(
   const fullName = clampStr(input.fullName, 120);
   if (fullName.length < 2) throw new Error('Enter borrower full name.');
 
-  const rtoUpper = clampStr(input.rtoNumber, 30).toUpperCase();
-  const rtoKey = normalizeRtoKey(rtoUpper);
+  const rtoUpper = normalizeRtoKey(clampStr(input.rtoNumber, 30));
+  const rtoKey = rtoUpper;
   if (rtoKey.length < 4) throw new Error('Enter a valid RTO registration number.');
 
   const duplicate = existingLoans.find(
@@ -1222,8 +1222,8 @@ export async function cloudUpdateLoan(
     throw new Error('This loan was closed via Refinance / Top-Up and is locked for audit safety.');
   }
 
-  const nextRto = clampStr(patch.rtoNumber, 30).toUpperCase();
-  const nextRtoKey = normalizeRtoKey(nextRto);
+  const nextRto = normalizeRtoKey(clampStr(patch.rtoNumber, 30));
+  const nextRtoKey = nextRto;
   if (nextRtoKey.length >= 4 && loan.status !== 'Closed') {
     const dup = existingLoans.find(
       (l) =>
@@ -1300,6 +1300,56 @@ export async function cloudUpdateLoan(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/loans/${loan.id}`);
+  }
+}
+
+export async function cloudStripSpacesFromAllRtoNumbers(
+  uid: string,
+  loans: ThreeWheelerLoan[],
+  collections: CollectionRecord[],
+): Promise<{ updatedLoans: number; updatedCollections: number }> {
+  const loansToClean = loans.filter((loan) => {
+    if (loan.status === 'Closed' && loan.refinancedToLoanId) return false;
+    const clean = normalizeRtoKey(loan.vehicle.rtoNumber);
+    return Boolean(clean) && clean !== loan.vehicle.rtoNumber;
+  });
+
+  const colsToClean = collections.filter((col) => {
+    const clean = normalizeRtoKey(col.rtoNumber);
+    return Boolean(clean) && clean !== col.rtoNumber;
+  });
+
+  let updatedLoans = 0;
+  let updatedCollections = 0;
+
+  try {
+    await runWithConcurrency(loansToClean, 6, async (loan) => {
+      const cleanRto = normalizeRtoKey(loan.vehicle.rtoNumber);
+      await updateDoc(doc(db, 'users', uid, 'loans', loan.id), {
+        vehicle: sanitizeVehicle({
+          ...loan.vehicle,
+          rtoNumber: cleanRto,
+        }),
+        updatedAt: serverTimestamp(),
+      });
+      updatedLoans += 1;
+    });
+
+    await runWithConcurrency(colsToClean, 6, async (col) => {
+      const ref = doc(db, 'users', uid, 'collections', col.id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          rtoNumber: normalizeRtoKey(col.rtoNumber),
+          updatedAt: serverTimestamp(),
+        });
+        updatedCollections += 1;
+      }
+    });
+
+    return { updatedLoans, updatedCollections };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/loans`);
   }
 }
 
@@ -1935,7 +1985,7 @@ export async function cloudRefinanceLoan(
         model: clampStr(payload.model, 80, '3-Wheeler'),
         fuelType: VALID_FUELS.includes(payload.fuelType) ? payload.fuelType : oldLoan.vehicle.fuelType,
         year: Math.round(clampNum(payload.year, 1995, 2040, new Date().getFullYear())),
-        rtoNumber: clampStr(payload.rtoNumber, 30, oldLoan.vehicle.rtoNumber).toUpperCase(),
+        rtoNumber: normalizeRtoKey(clampStr(payload.rtoNumber, 30, oldLoan.vehicle.rtoNumber)),
         chassisLast6: '',
         onRoadPrice: onRoad,
         downPayment: downPay,
@@ -2148,7 +2198,7 @@ export async function cloudBulkImportLoans(
         ? (r.category as VehicleCategory)
         : 'Passenger Auto';
       const loanId = makeSafeId('loan');
-      const rto = clampStr(r.rtoNumber, 30).toUpperCase() || generateAutoRtoFallback(baseSeq + i + 1);
+      const rto = normalizeRtoKey(clampStr(r.rtoNumber, 30)) || generateAutoRtoFallback(baseSeq + i + 1);
 
       const loan: ThreeWheelerLoan = {
         id: loanId,

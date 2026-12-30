@@ -6,6 +6,7 @@ import type {
   ThreeWheelerLoan,
 } from '../types/finance.ts';
 import { cloudUpdateLoan } from '../lib/cloudStore.ts';
+import { normalizeRtoKey } from '../lib/financeMath.ts';
 
 interface EditLoanModalProps {
   uid: string;
@@ -74,7 +75,7 @@ export const EditLoanModal: React.FC<EditLoanModalProps> = ({
         aadhaarLast4: aadhaarLast4.trim(),
         guarantorName: guarantorName.trim(),
         guarantorMobile: guarantorMobile.trim(),
-        rtoNumber: rtoNumber.trim().toUpperCase(),
+        rtoNumber: normalizeRtoKey(rtoNumber),
         make: make.trim(),
         model: model.trim(),
         fuelType,
@@ -260,7 +261,7 @@ export const EditLoanModal: React.FC<EditLoanModalProps> = ({
                   type="text"
                   required
                   value={rtoNumber}
-                  onChange={(e) => setRtoNumber(e.target.value.toUpperCase())}
+                  onChange={(e) => setRtoNumber(normalizeRtoKey(e.target.value))}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-[#0d6e5d] focus:outline-none"
                 />
               </div>

@@ -24,7 +24,7 @@ import type {
   RepaymentFrequency,
   VehicleCategory,
 } from '../types/finance.ts';
-import { calculateLoanQuote, formatINR } from '../lib/financeMath.ts';
+import { calculateLoanQuote, formatINR, normalizeRtoKey } from '../lib/financeMath.ts';
 import { compressImageFile, formatFileSize } from '../lib/imageCompress.ts';
 import { cloudBulkImportLoans } from '../lib/cloudStore.ts';
 import { auth } from '../lib/firebase.ts';
@@ -326,7 +326,7 @@ export const RegisterScannerPanel: React.FC<RegisterScannerPanelProps> = ({
         firmName: String(item.firmName || defaults.firmName),
         fullName: String(item.fullName || ''),
         mobile: String(item.mobile || ''),
-        rtoNumber: String(item.rtoNumber || ''),
+        rtoNumber: normalizeRtoKey(String(item.rtoNumber || '')),
         address: String(item.address || ''),
         city: String(item.city || defaults.city),
         area: String(item.area || ''),
@@ -559,7 +559,7 @@ export const RegisterScannerPanel: React.FC<RegisterScannerPanelProps> = ({
         fuelType: r.fuelType,
         make: r.make.trim(),
         model: r.model.trim(),
-        rtoNumber: r.rtoNumber.trim().toUpperCase(),
+        rtoNumber: normalizeRtoKey(r.rtoNumber),
         principalAmount: r.principalAmount,
         downPayment: Math.max(0, r.downPayment || 0),
         interestRatePa: r.interestRatePa,
@@ -1183,9 +1183,9 @@ export const RegisterScannerPanel: React.FC<RegisterScannerPanelProps> = ({
                         type="text"
                         value={row.rtoNumber}
                         onChange={(e) =>
-                          updateRow(row.uid, 'rtoNumber', e.target.value.toUpperCase())
+                          updateRow(row.uid, 'rtoNumber', normalizeRtoKey(e.target.value))
                         }
-                        placeholder="MH 12 RT 1234"
+                        placeholder="MH12RT1234"
                         className="mt-0.5 w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#0d6e5d] focus:outline-none"
                       />
                     </label>
@@ -1466,9 +1466,9 @@ export const RegisterScannerPanel: React.FC<RegisterScannerPanelProps> = ({
                             type="text"
                             value={row.rtoNumber}
                             onChange={(e) =>
-                              updateRow(row.uid, 'rtoNumber', e.target.value.toUpperCase())
+                              updateRow(row.uid, 'rtoNumber', normalizeRtoKey(e.target.value))
                             }
-                            placeholder="MH 12 RT 1234"
+                            placeholder="MH12RT1234"
                             className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs text-slate-900 focus:border-[#0d6e5d] focus:outline-none"
                           />
                         </td>

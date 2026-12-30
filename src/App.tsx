@@ -662,6 +662,7 @@ export default function App() {
             <>
               {activeNav === 'portfolio' && (
                 <PortfolioDashboardView
+                  uid={currentUser.uid}
                   loans={portfolio.loans}
                   collections={portfolio.collections}
                   firms={portfolio.lender.firms}

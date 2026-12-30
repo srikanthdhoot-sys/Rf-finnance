@@ -30,9 +30,12 @@ import {
   getCustomerIdentityKey,
   getLoanEmiProgress,
   getOverdueDays,
+  normalizeRtoKey,
 } from '../lib/financeMath.ts';
+import { cloudStripSpacesFromAllRtoNumbers } from '../lib/cloudStore.ts';
 
 interface PortfolioDashboardViewProps {
+  uid: string;
   loans: ThreeWheelerLoan[];
   collections: CollectionRecord[];
   firms: string[];
@@ -55,6 +58,7 @@ interface PortfolioDashboardViewProps {
 const PAGE_SIZE = 50;
 
 export const PortfolioDashboardView: React.FC<PortfolioDashboardViewProps> = ({
+  uid,
   loans,
   collections,
   firms,
@@ -79,7 +83,37 @@ export const PortfolioDashboardView: React.FC<PortfolioDashboardViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [cleaningRto, setCleaningRto] = useState(false);
+  const [rtoCleanMessage, setRtoCleanMessage] = useState<string | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const spacedRtoLoans = useMemo(
+    () =>
+      loans.filter((loan) => {
+        if (loan.status === 'Closed' && loan.refinancedToLoanId) return false;
+        const clean = normalizeRtoKey(loan.vehicle.rtoNumber);
+        return Boolean(clean) && clean !== loan.vehicle.rtoNumber;
+      }),
+    [loans],
+  );
+
+  const handleCleanRtoSpaces = async () => {
+    if (cleaningRto || spacedRtoLoans.length === 0) return;
+    setCleaningRto(true);
+    setRtoCleanMessage(null);
+    try {
+      const res = await cloudStripSpacesFromAllRtoNumbers(uid, loans, collections);
+      setRtoCleanMessage(
+        `Removed spaces from ${res.updatedLoans} vehicle number${res.updatedLoans === 1 ? '' : 's'}.`,
+      );
+    } catch (err) {
+      setRtoCleanMessage(
+        err instanceof Error ? err.message : 'Could not update vehicle numbers. Please retry.',
+      );
+    } finally {
+      setCleaningRto(false);
+    }
+  };
 
   useEffect(() => {
     if (!toolsMenuOpen) return;
@@ -148,6 +182,7 @@ export const PortfolioDashboardView: React.FC<PortfolioDashboardViewProps> = ({
 
   const filteredLoans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const qCompact = q.replace(/[^a-z0-9]/g, '');
     return firmScopedLoans.filter((loan) => {
       if (statusFilter !== 'All' && loan.status !== statusFilter) return false;
       if (categoryFilter !== 'All' && loan.vehicle.category !== categoryFilter) return false;
@@ -158,6 +193,8 @@ export const PortfolioDashboardView: React.FC<PortfolioDashboardViewProps> = ({
         loan.borrower.city.toLowerCase().includes(q) ||
         loan.firmName.toLowerCase().includes(q) ||
         loan.vehicle.rtoNumber.toLowerCase().includes(q) ||
+        (qCompact.length >= 2 &&
+          loan.vehicle.rtoNumber.replace(/[^a-zA-Z0-9]/g, '').toLowerCase().includes(qCompact)) ||
         loan.vehicle.model.toLowerCase().includes(q) ||
         loan.loanNumber.toLowerCase().includes(q) ||
         (loan.registerPageNo ?? '').toLowerCase().includes(q)
@@ -468,6 +505,26 @@ export const PortfolioDashboardView: React.FC<PortfolioDashboardViewProps> = ({
             </div>
           </div>
         </div>
+
+        {(spacedRtoLoans.length > 0 || rtoCleanMessage) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-amber-50/70 px-5 py-2.5 text-xs text-amber-950 sm:px-6">
+            <span>
+              {rtoCleanMessage
+                ? rtoCleanMessage
+                : `${spacedRtoLoans.length} existing vehicle number${spacedRtoLoans.length === 1 ? '' : 's'} still have spaces (e.g. "${spacedRtoLoans[0].vehicle.rtoNumber}").`}
+            </span>
+            {spacedRtoLoans.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCleanRtoSpaces}
+                disabled={cleaningRto}
+                className="min-h-[32px] rounded-md bg-amber-900 px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-amber-950 disabled:opacity-60"
+              >
+                {cleaningRto ? 'Removing spaces...' : 'Remove Spaces'}
+              </button>
+            )}
+          </div>
+        )}
 
         {singleMatchedCustomerSummary && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-emerald-50/50 px-5 py-2.5 text-xs text-emerald-950 sm:px-6">

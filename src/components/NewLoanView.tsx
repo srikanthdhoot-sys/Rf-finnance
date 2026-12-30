@@ -766,9 +766,9 @@ export const NewLoanView: React.FC<NewLoanViewProps> = ({
               <input
                 type="text"
                 required
-                placeholder="MH 12 RT 5521"
+                placeholder="MH12RT5521"
                 value={rtoNumber}
-                onChange={(e) => setRtoNumber(e.target.value.toUpperCase())}
+                onChange={(e) => setRtoNumber(normalizeRtoKey(e.target.value))}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase"
               />
               {duplicateActiveRtoLoan && (
