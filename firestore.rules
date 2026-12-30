@@ -1,0 +1,590 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net — default deny everything not explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES (EXPRESSION-LEAN) ====================
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerifiedOwner(userId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function hasParentOffice(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasLoan(userId, loanId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/loans/$(loanId));
+    }
+
+    function hasInvestor(userId, investorId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/investors/$(investorId));
+    }
+
+    function isValidMode(mode) {
+      return mode in ['UPI', 'Cash', 'IMPS / Bank', 'e-NACH', 'Cheque'];
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+
+    function isValidUserOfficeProfile(data, userId) {
+      let req = [
+        'ownerId', 'email', 'displayName', 'businessName', 'branchCity',
+        'supportPhone', 'upiHandle', 'registrationNo', 'firms',
+        'createdAt', 'updatedAt'
+      ];
+      let k = data.keys();
+      return k.hasAll(req) && k.hasOnly(req)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.branchCity is string && data.branchCity.size() <= 80
+        && data.supportPhone is string && data.supportPhone.size() <= 30
+        && data.upiHandle is string && data.upiHandle.size() <= 80
+        && data.registrationNo is string && data.registrationNo.size() <= 80
+        && data.firms is list && data.firms.size() >= 1 && data.firms.size() <= 10
+        && data.firms[0] is string && data.firms[0].size() >= 1 && data.firms[0].size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBorrowerMap(b) {
+      let base = ['fullName', 'mobile', 'city', 'area', 'aadhaarLast4', 'guarantorName', 'guarantorMobile'];
+      let bk = b.keys();
+      return bk.hasAll(base)
+        && bk.hasOnly(base.concat(['address', 'pincode']))
+        && b.fullName is string && b.fullName.size() >= 1 && b.fullName.size() <= 120
+        && b.mobile is string && b.mobile.size() <= 30
+        && (!('address' in b) || (b.address is string && b.address.size() <= 240))
+        && b.city is string && b.city.size() <= 60
+        && b.area is string && b.area.size() <= 80
+        && (!('pincode' in b) || (b.pincode is string && b.pincode.size() <= 12))
+        && b.aadhaarLast4 is string && b.aadhaarLast4.size() <= 8
+        && b.guarantorName is string && b.guarantorName.size() <= 120
+        && b.guarantorMobile is string && b.guarantorMobile.size() <= 30;
+    }
+
+    function isValidVehicleMap(v) {
+      let req = [
+        'category', 'make', 'model', 'fuelType', 'year', 'rtoNumber',
+        'chassisLast6', 'onRoadPrice', 'downPayment', 'hypothecationStatus',
+        'insuranceValidTill', 'imageUrl'
+      ];
+      let vk = v.keys();
+      return vk.hasAll(req) && vk.hasOnly(req)
+        && v.category in ['Passenger Auto', 'E-Rickshaw', 'Cargo 3-Wheeler']
+        && v.make is string && v.make.size() >= 1 && v.make.size() <= 60
+        && v.model is string && v.model.size() >= 1 && v.model.size() <= 80
+        && v.fuelType in ['CNG', 'Electric', 'Diesel', 'LPG', 'Petrol']
+        && v.year is number && v.year >= 1995 && v.year <= 2040
+        && v.rtoNumber is string && v.rtoNumber.size() <= 30
+        && v.chassisLast6 is string && v.chassisLast6.size() <= 16
+        && v.onRoadPrice is number && v.onRoadPrice >= 0
+        && v.downPayment is number && v.downPayment >= 0
+        && v.hypothecationStatus in ['HP Active', 'NOC Issued']
+        && v.insuranceValidTill is string && v.insuranceValidTill.size() <= 20
+        && v.imageUrl is string && v.imageUrl.size() <= 500;
+    }
+
+    function isValidLoan(data, userId, loanId) {
+      let base = [
+        'id', 'ownerId', 'loanNumber', 'firmName', 'borrower', 'vehicle',
+        'principalAmount', 'interestType', 'interestRatePa', 'tenureMonths',
+        'frequency', 'emiAmount', 'totalPayable', 'totalInterest',
+        'remainingBalance', 'totalCollected', 'emisPaid', 'totalEmis',
+        'lateFeeDue', 'disbursementDate', 'nextDueDate', 'lastPaymentDate',
+        'status', 'fieldAgent', 'registerPageNo', 'documents',
+        'createdAt', 'updatedAt'
+      ];
+      let k = data.keys();
+      return k.hasAll(base)
+        && k.hasOnly(base.concat([
+          'refinancedFromLoanId', 'refinancedFromLoanNumber',
+          'refinancedToLoanId', 'refinancedToLoanNumber', 'topUpCashDisbursed'
+        ]))
+        && data.id == loanId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.loanNumber is string && data.loanNumber.size() >= 1 && data.loanNumber.size() <= 40
+        && data.firmName is string && data.firmName.size() >= 1 && data.firmName.size() <= 100
+        && data.borrower is map && isValidBorrowerMap(data.borrower)
+        && data.vehicle is map && isValidVehicleMap(data.vehicle)
+        && data.principalAmount is number && data.principalAmount >= 1 && data.principalAmount <= 50000000
+        && data.interestType == 'Simple Interest'
+        && data.interestRatePa is number && data.interestRatePa >= 0 && data.interestRatePa <= 60
+        && data.tenureMonths is number && data.tenureMonths >= 1 && data.tenureMonths <= 120
+        && data.frequency in ['Monthly', 'Weekly']
+        && data.emiAmount is number && data.emiAmount >= 1
+        && data.totalPayable is number && data.totalPayable >= 1
+        && data.totalInterest is number && data.totalInterest >= 0
+        && data.remainingBalance is number && data.remainingBalance >= 0
+        && data.totalCollected is number && data.totalCollected >= 0
+        && data.emisPaid is number && data.emisPaid >= 0
+        && data.totalEmis is number && data.totalEmis >= 1
+        && data.lateFeeDue is number && data.lateFeeDue >= 0
+        && data.disbursementDate is string && data.disbursementDate.size() <= 20
+        && data.nextDueDate is string && data.nextDueDate.size() <= 20
+        && data.lastPaymentDate is string && data.lastPaymentDate.size() <= 40
+        && data.status in ['Active', 'Due Soon', 'Overdue', 'Closed']
+        && data.fieldAgent is string && data.fieldAgent.size() <= 80
+        && data.registerPageNo is string && data.registerPageNo.size() <= 60
+        && data.documents is list && data.documents.size() <= 20
+        && (data.documents.size() == 0 || data.documents[0] is map)
+        && (!('refinancedFromLoanId' in data) || (data.refinancedFromLoanId is string && data.refinancedFromLoanId.size() <= 128))
+        && (!('refinancedFromLoanNumber' in data) || (data.refinancedFromLoanNumber is string && data.refinancedFromLoanNumber.size() <= 40))
+        && (!('refinancedToLoanId' in data) || (data.refinancedToLoanId is string && data.refinancedToLoanId.size() <= 128))
+        && (!('refinancedToLoanNumber' in data) || (data.refinancedToLoanNumber is string && data.refinancedToLoanNumber.size() <= 40))
+        && (!('topUpCashDisbursed' in data) || (data.topUpCashDisbursed is number && data.topUpCashDisbursed >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoanUpdateAction(old, cur) {
+      let changed = cur.diff(old).affectedKeys();
+      return changed.hasOnly([
+          'remainingBalance', 'totalCollected', 'emisPaid', 'lateFeeDue',
+          'nextDueDate', 'lastPaymentDate', 'status', 'vehicle', 'updatedAt'
+        ])
+        || changed.hasOnly([
+          'firmName', 'borrower', 'vehicle', 'fieldAgent', 'registerPageNo',
+          'nextDueDate', 'status', 'updatedAt'
+        ])
+        || changed.hasOnly(['documents', 'vehicle', 'updatedAt'])
+        || (
+          old.status != 'Closed'
+          && cur.status == 'Closed'
+          && changed.hasOnly([
+            'remainingBalance', 'totalCollected', 'emisPaid', 'lateFeeDue',
+            'lastPaymentDate', 'status', 'vehicle', 'refinancedToLoanId',
+            'refinancedToLoanNumber', 'updatedAt'
+          ])
+        );
+    }
+
+    function isValidCollection(data, userId, collectionId) {
+      let req = [
+        'id', 'ownerId', 'receiptNumber', 'loanId', 'loanNumber', 'firmName',
+        'borrowerName', 'rtoNumber', 'date', 'dueDate', 'kind', 'mode',
+        'totalAmount', 'principalComponent', 'interestComponent', 'lateFeePaid',
+        'balanceAfter', 'referenceId', 'collectedBy', 'note',
+        'createdAt', 'updatedAt'
+      ];
+      let k = data.keys();
+      return k.hasAll(req) && k.hasOnly(req)
+        && data.id == collectionId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 40
+        && isValidId(data.loanId)
+        && data.loanNumber is string && data.loanNumber.size() >= 1 && data.loanNumber.size() <= 40
+        && data.firmName is string && data.firmName.size() >= 1 && data.firmName.size() <= 100
+        && data.borrowerName is string && data.borrowerName.size() >= 1 && data.borrowerName.size() <= 120
+        && data.rtoNumber is string && data.rtoNumber.size() <= 30
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+        && data.dueDate is string && data.dueDate.size() <= 20
+        && data.kind in ['Regular EMI', 'Part Payment', 'Overdue + Late Fee', 'Foreclosure']
+        && isValidMode(data.mode)
+        && data.totalAmount is number && data.totalAmount >= 1 && data.totalAmount <= 100000000
+        && data.principalComponent is number && data.principalComponent >= 0
+        && data.interestComponent is number && data.interestComponent >= 0
+        && data.lateFeePaid is number && data.lateFeePaid >= 0
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && data.referenceId is string && data.referenceId.size() <= 64
+        && data.collectedBy is string && data.collectedBy.size() <= 80
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollectionUpdateAction(old, cur) {
+      let changed = cur.diff(old).affectedKeys();
+      return changed.hasOnly([
+          'date', 'dueDate', 'mode', 'totalAmount', 'principalComponent',
+          'interestComponent', 'lateFeePaid', 'balanceAfter',
+          'referenceId', 'collectedBy', 'note', 'updatedAt'
+        ])
+        || changed.hasOnly(['firmName', 'borrowerName', 'rtoNumber', 'updatedAt']);
+    }
+
+    function isValidCashbookEntry(data, userId, entryId) {
+      let req = [
+        'id', 'ownerId', 'voucherNumber', 'date', 'firmName', 'entryType',
+        'category', 'mode', 'amount', 'paidToOrFrom', 'referenceId', 'note',
+        'createdAt', 'updatedAt'
+      ];
+      let k = data.keys();
+      return k.hasAll(req) && k.hasOnly(req)
+        && data.id == entryId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.voucherNumber is string && data.voucherNumber.size() >= 1 && data.voucherNumber.size() <= 40
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+        && data.firmName is string && data.firmName.size() >= 1 && data.firmName.size() <= 100
+        && data.entryType in ['Expense', 'Bank Deposit', 'Capital Inflow', 'Owner Drawing']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && isValidMode(data.mode)
+        && data.amount is number && data.amount >= 1 && data.amount <= 50000000
+        && data.paidToOrFrom is string && data.paidToOrFrom.size() >= 1 && data.paidToOrFrom.size() <= 100
+        && data.referenceId is string && data.referenceId.size() <= 64
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvestor(data, userId, investorId) {
+      let req = [
+        'id', 'ownerId', 'accountNumber', 'firmName', 'investorName', 'mobile',
+        'city', 'relationType', 'principalAmount', 'remainingPrincipal',
+        'interestRate', 'rateUnit', 'depositDate', 'maturityDate',
+        'lastInterestPaidDate', 'totalInterestPaid', 'totalPrincipalReturned',
+        'status', 'notes', 'createdAt', 'updatedAt'
+      ];
+      let k = data.keys();
+      return k.hasAll(req) && k.hasOnly(req)
+        && data.id == investorId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 40
+        && data.firmName is string && data.firmName.size() >= 1 && data.firmName.size() <= 100
+        && data.investorName is string && data.investorName.size() >= 1 && data.investorName.size() <= 100
+        && data.mobile is string && data.mobile.size() <= 30
+        && data.city is string && data.city.size() <= 60
+        && data.relationType in ['Partner', 'Family Investor', 'Private Lender', 'NBFC / Bank Line']
+        && data.principalAmount is number && data.principalAmount >= 1 && data.principalAmount <= 100000000
+        && data.remainingPrincipal is number && data.remainingPrincipal >= 0
+        && data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 60
+        && data.rateUnit in ['Per Month', 'Per Annum']
+        && data.depositDate is string && data.depositDate.size() >= 1 && data.depositDate.size() <= 20
+        && data.maturityDate is string && data.maturityDate.size() <= 20
+        && data.lastInterestPaidDate is string && data.lastInterestPaidDate.size() <= 20
+        && data.totalInterestPaid is number && data.totalInterestPaid >= 0
+        && data.totalPrincipalReturned is number && data.totalPrincipalReturned >= 0
+        && data.status in ['Active', 'Returned']
+        && data.notes is string && data.notes.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvestorUpdateAction(old, cur) {
+      let changed = cur.diff(old).affectedKeys();
+      return changed.hasOnly([
+          'remainingPrincipal', 'lastInterestPaidDate', 'totalInterestPaid',
+          'totalPrincipalReturned', 'status', 'updatedAt'
+        ])
+        || changed.hasOnly(['firmName', 'updatedAt']);
+    }
+
+    function isValidInvestorPayout(data, userId, payoutId) {
+      let req = [
+        'id', 'ownerId', 'voucherNumber', 'investorId', 'accountNumber',
+        'firmName', 'investorName', 'date', 'kind', 'mode', 'totalAmount',
+        'principalReturned', 'interestPaid', 'remainingPrincipalAfter',
+        'referenceId', 'note', 'createdAt', 'updatedAt'
+      ];
+      let k = data.keys();
+      return k.hasAll(req) && k.hasOnly(req)
+        && data.id == payoutId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.voucherNumber is string && data.voucherNumber.size() >= 1 && data.voucherNumber.size() <= 40
+        && isValidId(data.investorId)
+        && data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 40
+        && data.firmName is string && data.firmName.size() >= 1 && data.firmName.size() <= 100
+        && data.investorName is string && data.investorName.size() >= 1 && data.investorName.size() <= 100
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+        && data.kind in ['Monthly Interest', 'Principal + Interest', 'Full Return']
+        && isValidMode(data.mode)
+        && data.totalAmount is number && data.totalAmount >= 1 && data.totalAmount <= 100000000
+        && data.principalReturned is number && data.principalReturned >= 0
+        && data.interestPaid is number && data.interestPaid >= 0
+        && data.remainingPrincipalAfter is number && data.remainingPrincipalAfter >= 0
+        && data.referenceId is string && data.referenceId.size() <= 64
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoanDocumentFile(data, userId, docId) {
+      let req = [
+        'id', 'ownerId', 'loanId', 'category', 'label', 'fileName',
+        'mimeType', 'sizeBytes', 'uploadedAt', 'note', 'dataUrl', 'createdAt'
+      ];
+      let k = data.keys();
+      return k.hasAll(req) && k.hasOnly(req)
+        && data.id == docId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.loanId)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 100
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 140
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 750000
+        && data.uploadedAt is string && data.uploadedAt.size() >= 1 && data.uploadedAt.size() <= 40
+        && data.note is string && data.note.size() <= 200
+        && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 750000
+        && data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    match /users/{userId} {
+      // Strictly owner-only PII access; no list scraping allowed on /users
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserOfficeProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserOfficeProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'businessName', 'branchCity', 'supportPhone', 'upiHandle',
+          'registrationNo', 'firms', 'displayName', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // ---- 3-Wheeler Loans ----
+      match /loans/{loanId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(loanId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(loanId)
+          && isValidLoan(incoming(), userId, loanId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(loanId)
+          && isValidLoan(incoming(), userId, loanId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          // Terminal lock: refinanced-closed loans cannot be modified
+          && !(existing().status == 'Closed' && ('refinancedToLoanId' in existing()) && existing().refinancedToLoanId != '')
+          && hasParentOffice(userId)
+          && isValidLoanUpdateAction(existing(), incoming());
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(loanId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
+
+      // ---- EMI & Settlement Collections ----
+      match /collections/{collectionId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(collectionId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(collectionId)
+          && isValidCollection(incoming(), userId, collectionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId)
+          && hasLoan(userId, incoming().loanId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(collectionId)
+          && isValidCollection(incoming(), userId, collectionId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().loanId == existing().loanId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId)
+          && isValidCollectionUpdateAction(existing(), incoming());
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(collectionId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
+
+      // ---- Office Cashbook & Expenses ----
+      match /cashbook/{entryId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidCashbookEntry(incoming(), userId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidCashbookEntry(incoming(), userId, entryId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['firmName', 'updatedAt']);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
+
+      // ---- Investor / Partner Capital Accounts ----
+      match /investors/{investorId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(investorId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(investorId)
+          && isValidInvestor(incoming(), userId, investorId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(investorId)
+          && isValidInvestor(incoming(), userId, investorId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId)
+          && isValidInvestorUpdateAction(existing(), incoming());
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(investorId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
+
+      // ---- Investor Interest & Capital Payouts ----
+      match /investorPayouts/{payoutId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(payoutId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(payoutId)
+          && isValidInvestorPayout(incoming(), userId, payoutId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId)
+          && hasInvestor(userId, incoming().investorId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(payoutId)
+          && isValidInvestorPayout(incoming(), userId, payoutId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().investorId == existing().investorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentOffice(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['firmName', 'updatedAt']);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(payoutId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
+
+      // ---- Private KYC Documents & Vehicle Photos ----
+      match /documents/{docId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidLoanDocumentFile(incoming(), userId, docId)
+          && incoming().createdAt == request.time
+          && hasParentOffice(userId)
+          && hasLoan(userId, incoming().loanId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
+    }
+  }
+}

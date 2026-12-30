@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="rfBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d6e5d" />
+      <stop offset="100%" stop-color="#084c40" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#rfBg)" />
+  <rect x="36" y="36" width="440" height="440" rx="84" fill="none" stroke="#34d399" stroke-opacity="0.28" stroke-width="6" />
+  <text x="256" y="294" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="220" fill="#ffffff" letter-spacing="-8">₹</text>
+  <text x="256" y="408" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="700" font-size="64" fill="#a7f3d0" letter-spacing="10">RF 3W</text>
+</svg>

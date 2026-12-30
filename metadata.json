@@ -1,0 +1,6 @@
+{
+  "name": "RAMESHWARI FINANCIERS",
+  "description": "Rameshwari Financiers — Indian 3-wheeler auto-rickshaw, e-rickshaw, and cargo vehicle loan management with Simple Interest calculation and multi-firm tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

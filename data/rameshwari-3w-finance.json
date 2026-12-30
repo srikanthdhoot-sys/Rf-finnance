@@ -1,0 +1,22 @@
+{
+  "lender": {
+    "businessName": "RAMESHWARI FINANCIERS",
+    "firms": [
+      "Rameshwari Financiers",
+      "Rameshwari Auto Credit",
+      "Rameshwari Mobility Finance"
+    ],
+    "branchCity": "3-Wheeler Auto Finance Desk",
+    "upiHandle": "rameshwarifin@okhdfcbank",
+    "supportPhone": "+91 1800 209 3939",
+    "registrationNo": "RF-3W-IND-2021-0481"
+  },
+  "loans": [],
+  "collections": [],
+  "handLoans": [],
+  "handLoanPayments": [],
+  "officeCashbook": [],
+  "investors": [],
+  "investorPayouts": [],
+  "serverTimestamp": "2026-12-15T13:49:04.506Z"
+}

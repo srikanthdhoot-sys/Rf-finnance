@@ -1,0 +1,782 @@
+{
+  "entities": {
+    "UserOfficeProfile": {
+      "title": "UserOfficeProfile",
+      "description": "Private lending office configuration and multi-firm profile for an authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the office owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified Google email of the office owner (PII, owner-only access)."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name of the signed-in user."
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Primary financier business name displayed on receipts and headers."
+        },
+        "branchCity": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Primary office city."
+        },
+        "supportPhone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Office contact phone number (PII, owner-only access)."
+        },
+        "upiHandle": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "UPI VPA handle used for EMI payment links."
+        },
+        "registrationNo": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "NBFC or lending license registration number."
+        },
+        "firms": {
+          "type": "array",
+          "description": "List of up to 10 lending firm names managed under this office account."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud office profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "email",
+        "displayName",
+        "businessName",
+        "branchCity",
+        "supportPhone",
+        "upiHandle",
+        "registrationNo",
+        "firms",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ThreeWheelerLoan": {
+      "title": "ThreeWheelerLoan",
+      "description": "Individual 3-wheeler auto vehicle loan account with borrower details, vehicle metadata, simple-interest schedule summary, and status.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loanNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "firmName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "borrower": {
+          "type": "object",
+          "description": "Borrower KYC and guarantor contact details (PII, owner-only access)."
+        },
+        "vehicle": {
+          "type": "object",
+          "description": "3-wheeler make, model, fuel type, RTO registration, hypothecation, and insurance validity."
+        },
+        "principalAmount": {
+          "type": "number"
+        },
+        "interestType": {
+          "type": "string",
+          "enum": ["Simple Interest"]
+        },
+        "interestRatePa": {
+          "type": "number"
+        },
+        "tenureMonths": {
+          "type": "number"
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["Monthly", "Weekly"]
+        },
+        "emiAmount": {
+          "type": "number"
+        },
+        "totalPayable": {
+          "type": "number"
+        },
+        "totalInterest": {
+          "type": "number"
+        },
+        "remainingBalance": {
+          "type": "number"
+        },
+        "totalCollected": {
+          "type": "number"
+        },
+        "emisPaid": {
+          "type": "number"
+        },
+        "totalEmis": {
+          "type": "number"
+        },
+        "lateFeeDue": {
+          "type": "number"
+        },
+        "disbursementDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "nextDueDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "lastPaymentDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Due Soon", "Overdue", "Closed"]
+        },
+        "fieldAgent": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "registerPageNo": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "documents": {
+          "type": "array",
+          "description": "Compact metadata index of up to 20 KYC documents stored in the documents subcollection."
+        },
+        "refinancedFromLoanId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "refinancedFromLoanNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "refinancedToLoanId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "refinancedToLoanNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "topUpCashDisbursed": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "loanNumber",
+        "firmName",
+        "borrower",
+        "vehicle",
+        "principalAmount",
+        "interestType",
+        "interestRatePa",
+        "tenureMonths",
+        "frequency",
+        "emiAmount",
+        "totalPayable",
+        "totalInterest",
+        "remainingBalance",
+        "totalCollected",
+        "emisPaid",
+        "totalEmis",
+        "lateFeeDue",
+        "disbursementDate",
+        "nextDueDate",
+        "lastPaymentDate",
+        "status",
+        "fieldAgent",
+        "registerPageNo",
+        "documents",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CollectionRecord": {
+      "title": "CollectionRecord",
+      "description": "Posted EMI or settlement receipt linked to a parent ThreeWheelerLoan.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "loanId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loanNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "firmName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "borrowerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "rtoNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["Regular EMI", "Part Payment", "Overdue + Late Fee", "Foreclosure"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["UPI", "Cash", "IMPS / Bank", "e-NACH", "Cheque"]
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "principalComponent": {
+          "type": "number"
+        },
+        "interestComponent": {
+          "type": "number"
+        },
+        "lateFeePaid": {
+          "type": "number"
+        },
+        "balanceAfter": {
+          "type": "number"
+        },
+        "referenceId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "collectedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "receiptNumber",
+        "loanId",
+        "loanNumber",
+        "firmName",
+        "borrowerName",
+        "rtoNumber",
+        "date",
+        "dueDate",
+        "kind",
+        "mode",
+        "totalAmount",
+        "principalComponent",
+        "interestComponent",
+        "lateFeePaid",
+        "balanceAfter",
+        "referenceId",
+        "collectedBy",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OfficeCashbookEntry": {
+      "title": "OfficeCashbookEntry",
+      "description": "Office expense, bank deposit, owner capital inflow, or owner drawing voucher.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voucherNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "firmName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["Expense", "Bank Deposit", "Capital Inflow", "Owner Drawing"]
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["UPI", "Cash", "IMPS / Bank", "e-NACH", "Cheque"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "paidToOrFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "referenceId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "voucherNumber",
+        "date",
+        "firmName",
+        "entryType",
+        "category",
+        "mode",
+        "amount",
+        "paidToOrFrom",
+        "referenceId",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InvestorDeposit": {
+      "title": "InvestorDeposit",
+      "description": "Partner or investor working-capital deposit account.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "firmName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "investorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "mobile": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "relationType": {
+          "type": "string",
+          "enum": ["Partner", "Family Investor", "Private Lender", "NBFC / Bank Line"]
+        },
+        "principalAmount": {
+          "type": "number"
+        },
+        "remainingPrincipal": {
+          "type": "number"
+        },
+        "interestRate": {
+          "type": "number"
+        },
+        "rateUnit": {
+          "type": "string",
+          "enum": ["Per Month", "Per Annum"]
+        },
+        "depositDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "maturityDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "lastInterestPaidDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "totalInterestPaid": {
+          "type": "number"
+        },
+        "totalPrincipalReturned": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Returned"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "accountNumber",
+        "firmName",
+        "investorName",
+        "mobile",
+        "city",
+        "relationType",
+        "principalAmount",
+        "remainingPrincipal",
+        "interestRate",
+        "rateUnit",
+        "depositDate",
+        "maturityDate",
+        "lastInterestPaidDate",
+        "totalInterestPaid",
+        "totalPrincipalReturned",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InvestorPayout": {
+      "title": "InvestorPayout",
+      "description": "Interest or capital return payout linked to a parent InvestorDeposit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voucherNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "investorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "firmName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "investorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["Monthly Interest", "Principal + Interest", "Full Return"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["UPI", "Cash", "IMPS / Bank", "e-NACH", "Cheque"]
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "principalReturned": {
+          "type": "number"
+        },
+        "interestPaid": {
+          "type": "number"
+        },
+        "remainingPrincipalAfter": {
+          "type": "number"
+        },
+        "referenceId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "voucherNumber",
+        "investorId",
+        "accountNumber",
+        "firmName",
+        "investorName",
+        "date",
+        "kind",
+        "mode",
+        "totalAmount",
+        "principalReturned",
+        "interestPaid",
+        "remainingPrincipalAfter",
+        "referenceId",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LoanDocumentFile": {
+      "title": "LoanDocumentFile",
+      "description": "Private KYC document image or PDF payload stored separately from the loan summary doc.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loanId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "uploadedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 750000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "loanId",
+        "category",
+        "label",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "uploadedAt",
+        "note",
+        "dataUrl",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserOfficeProfile" },
+      "description": "Private office profile and firm names for a verified Google user."
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/ThreeWheelerLoan" },
+      "description": "3-wheeler auto loan accounts belonging strictly to {userId}."
+    },
+    "/users/{userId}/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/CollectionRecord" },
+      "description": "EMI and settlement receipts belonging strictly to {userId}."
+    },
+    "/users/{userId}/cashbook/{entryId}": {
+      "schema": { "$ref": "#/entities/OfficeCashbookEntry" },
+      "description": "Office expenses, bank deposits, and owner drawings belonging strictly to {userId}."
+    },
+    "/users/{userId}/investors/{investorId}": {
+      "schema": { "$ref": "#/entities/InvestorDeposit" },
+      "description": "Partner and investor capital deposits belonging strictly to {userId}."
+    },
+    "/users/{userId}/investorPayouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/InvestorPayout" },
+      "description": "Investor interest and capital return payouts belonging strictly to {userId}."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/LoanDocumentFile" },
+      "description": "Compressed KYC documents and vehicle photos linked to loans under {userId}."
+    }
+  }
+}
