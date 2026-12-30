@@ -18,6 +18,8 @@ export const CloudSignInScreen: React.FC = () => {
         setErrorMsg('Sign-in popup was closed. Please click Sign in with Google to continue.');
       } else if (code === 'auth/popup-blocked') {
         setErrorMsg('Your browser blocked the Google sign-in popup. Please allow popups for this site and try again.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setErrorMsg('This domain is not authorized for Google Sign-In yet. Add this URL in Firebase Console → Authentication → Settings → Authorized domains.');
       } else {
         setErrorMsg(
           err instanceof Error
@@ -31,12 +33,12 @@ export const CloudSignInScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] flex flex-col justify-center px-4 py-10">
+    <div className="min-h-screen bg-[#F6F7F9] flex flex-col justify-center px-4 py-6 sm:py-10">
       <div className="mx-auto w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        {/* Left: Brand & Cloud Benefits */}
-        <div className="lg:col-span-7 bg-slate-900 text-white p-7 sm:p-10 flex flex-col justify-between space-y-8">
+        {/* Left on desktop, below sign-in on mobile: Brand & Cloud Benefits */}
+        <div className="order-2 lg:order-1 lg:col-span-7 bg-slate-900 text-white p-6 sm:p-10 flex flex-col justify-between space-y-6 sm:space-y-8">
           <div>
-            <div className="flex items-center gap-3">
+            <div className="hidden lg:flex items-center gap-3">
               <img
                 src="/pwa-192x192.png"
                 alt="Rameshwari Financiers"
@@ -52,7 +54,7 @@ export const CloudSignInScreen: React.FC = () => {
               </div>
             </div>
 
-            <h1 className="mt-7 text-2xl sm:text-3xl font-bold tracking-tight leading-snug text-white">
+            <h1 className="lg:mt-7 text-xl sm:text-3xl font-bold tracking-tight leading-snug text-white">
               Your private 3-wheeler finance book, synced across phone &amp; desktop.
             </h1>
             <p className="mt-3 text-sm text-slate-300 leading-relaxed">
@@ -102,9 +104,24 @@ export const CloudSignInScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Sign-In Action Card */}
-        <div className="lg:col-span-5 p-7 sm:p-10 flex flex-col justify-center">
-          <div className="space-y-6">
+        {/* Right on desktop, FIRST on mobile: Sign-In Action Card */}
+        <div className="order-1 lg:order-2 lg:col-span-5 p-6 sm:p-10 flex flex-col justify-center">
+          <div className="space-y-5 sm:space-y-6">
+            <div className="flex lg:hidden items-center gap-3 pb-4 border-b border-slate-100">
+              <img
+                src="/pwa-192x192.png"
+                alt="Rameshwari Financiers"
+                className="h-10 w-10 rounded-xl border border-slate-200"
+              />
+              <div>
+                <div className="font-display text-sm font-bold tracking-tight text-slate-900">
+                  RAMESHWARI FINANCIERS
+                </div>
+                <div className="text-[11px] font-medium text-[#0d6e5d]">
+                  3-Wheeler Auto Finance · Cloud Edition
+                </div>
+              </div>
+            </div>
             <div>
               <span className="font-mono text-xs font-semibold text-[#0d6e5d]">
                 CLOUD WORKSPACE SIGN-IN
