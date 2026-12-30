@@ -153,7 +153,7 @@ async function handleScanRegister(req, res) {
   const defaults = body?.defaults || {};
   const defaultFirm = String(defaults.firmName || 'Rameshwari Financiers').slice(0, 70);
   const columnHint = String(body?.columnHint || '').slice(0, 240);
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
   const prompt = [
     'Digitize this handwritten/printed Indian 3-wheeler auto loan register or ledger folio card for RAMESHWARI FINANCIERS.',
     'For a single-customer ledger folio card return 1 row. Transliterate Hindi/Marathi/Telugu to clean English.',
