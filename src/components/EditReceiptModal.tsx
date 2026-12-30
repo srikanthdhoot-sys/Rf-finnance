@@ -5,7 +5,7 @@ import type {
   CollectionRecord,
   ThreeWheelerLoan,
 } from '../types/finance.ts';
-import { formatINR } from '../lib/financeMath.ts';
+import { formatINR, getIndiaTodayIso } from '../lib/financeMath.ts';
 import {
   cloudCreateHistoricalReceipt,
   cloudEditCollection,
@@ -35,7 +35,7 @@ export const EditReceiptModal: React.FC<EditReceiptModalProps> = ({
   onClose,
 }) => {
   const { existingRecord, loan, installmentNo, defaultDueDate, defaultAmount } = target;
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getIndiaTodayIso();
 
   const initialDate = existingRecord
     ? existingRecord.date.slice(0, 10)

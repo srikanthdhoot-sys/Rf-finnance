@@ -1331,7 +1331,7 @@ export async function cloudCollectEmi(
     vehicle: updatedVehicle,
   };
 
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     await writer.set(
       doc(db, 'users', uid, 'collections', record.id),
@@ -1377,7 +1377,11 @@ export async function cloudEditCollection(
   if (newAmount <= 0) throw new Error('Amount must be greater than ₹0.');
   const newLateFee = roundINR(clampNum(payload.lateFeePaid, 0, Math.min(newAmount, 1000000), 0));
 
-  const oldNetApplied = Math.max(0, existingRecord.totalAmount - (existingRecord.lateFeePaid || 0));
+  const oldLateFee = existingRecord.lateFeePaid || 0;
+  const lateFeeDiff = newLateFee - oldLateFee;
+  const newLateFeeDue = Math.max(0, roundINR(loan.lateFeeDue - lateFeeDiff));
+
+  const oldNetApplied = Math.max(0, existingRecord.totalAmount - oldLateFee);
   const newNetApplied = Math.max(0, newAmount - newLateFee);
   const netDiff = newNetApplied - oldNetApplied;
   const grossDiff = newAmount - existingRecord.totalAmount;
@@ -1453,7 +1457,7 @@ export async function cloudEditCollection(
   };
 
   const colRef = doc(db, 'users', uid, 'collections', existingRecord.id);
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     const existingSnap = await getDoc(colRef);
     if (existingSnap.exists()) {
@@ -1484,7 +1488,7 @@ export async function cloudEditCollection(
       remainingBalance: newRemaining,
       totalCollected: newTotalCollected,
       emisPaid: newEmisPaid,
-      lateFeeDue: loan.lateFeeDue,
+      lateFeeDue: newLateFeeDue,
       nextDueDate: newNextDueDate,
       lastPaymentDate: loan.lastPaymentDate || nextDateIso,
       status: newStatus,
@@ -1527,71 +1531,79 @@ export async function cloudCreateHistoricalReceipt(
     ? payload.paymentDate
     : getTodayIso();
 
-  const amountDiff = applied - loan.emiAmount;
-  const newRemaining = Math.max(0, roundINR(loan.remainingBalance - amountDiff));
-  const newTotalCollected = Math.max(0, roundINR(loan.totalCollected + (amount - loan.emiAmount)));
+  const colRef = doc(db, 'users', uid, 'collections', recId);
+  const writer = new ChunkedBatchWriter(2);
+  try {
+    const existingSnap = await getDoc(colRef);
+    const prevData = existingSnap.exists() ? existingSnap.data() : null;
+    const prevTotal = prevData ? Number(prevData.totalAmount ?? loan.emiAmount) : loan.emiAmount;
+    const prevLateFee = prevData ? Number(prevData.lateFeePaid ?? 0) : 0;
+    const prevApplied = Math.max(0, prevTotal - prevLateFee);
 
-  let newEmisPaid = loan.emisPaid;
-  let newNextDueDate = loan.nextDueDate;
-  if (amountDiff !== 0) {
-    if (newRemaining <= 0) {
-      newEmisPaid = loan.totalEmis;
-    } else if (loan.emiAmount > 0) {
-      const scheduledPaidBefore = Math.max(0, roundINR(loan.totalPayable - loan.remainingBalance));
-      const scheduledPaidAfter = Math.max(0, roundINR(loan.totalPayable - newRemaining));
-      const beforeEmis = Math.min(loan.totalEmis, Math.floor(scheduledPaidBefore / loan.emiAmount));
-      const afterEmis = Math.min(loan.totalEmis, Math.floor(scheduledPaidAfter / loan.emiAmount));
+    const amountDiff = applied - prevApplied;
+    const grossDiff = amount - prevTotal;
+    const lateFeeDiff = lateFeePaid - prevLateFee;
+    const newRemaining = Math.max(0, roundINR(loan.remainingBalance - amountDiff));
+    const newTotalCollected = Math.max(0, roundINR(loan.totalCollected + grossDiff));
+    const newLateFeeDue = Math.max(0, roundINR(loan.lateFeeDue - lateFeeDiff));
 
-      if (loan.remainingBalance <= 0) {
-        newEmisPaid = Math.min(Math.max(0, loan.totalEmis - 1), afterEmis);
-        const stepFromLastEmi = newEmisPaid - (loan.totalEmis - 1);
-        if (stepFromLastEmi !== 0) {
-          newNextDueDate = advanceDueDate(loan.nextDueDate, loan.frequency, stepFromLastEmi);
-        }
-      } else if (amountDiff > 0) {
-        newEmisPaid = Math.max(loan.emisPaid, afterEmis);
-        const step = newEmisPaid - loan.emisPaid;
-        if (step > 0) {
-          newNextDueDate = advanceDueDate(loan.nextDueDate, loan.frequency, step);
-        }
-      } else {
-        const delta = afterEmis - beforeEmis;
-        newEmisPaid = Math.max(0, Math.min(loan.totalEmis, loan.emisPaid + delta));
-        const step = newEmisPaid - loan.emisPaid;
-        if (step !== 0) {
-          newNextDueDate = advanceDueDate(loan.nextDueDate, loan.frequency, step);
+    let newEmisPaid = loan.emisPaid;
+    let newNextDueDate = loan.nextDueDate;
+    if (amountDiff !== 0) {
+      if (newRemaining <= 0) {
+        newEmisPaid = loan.totalEmis;
+      } else if (loan.emiAmount > 0) {
+        const scheduledPaidBefore = Math.max(0, roundINR(loan.totalPayable - loan.remainingBalance));
+        const scheduledPaidAfter = Math.max(0, roundINR(loan.totalPayable - newRemaining));
+        const beforeEmis = Math.min(loan.totalEmis, Math.floor(scheduledPaidBefore / loan.emiAmount));
+        const afterEmis = Math.min(loan.totalEmis, Math.floor(scheduledPaidAfter / loan.emiAmount));
+
+        if (loan.remainingBalance <= 0) {
+          newEmisPaid = Math.min(Math.max(0, loan.totalEmis - 1), afterEmis);
+          const stepFromLastEmi = newEmisPaid - (loan.totalEmis - 1);
+          if (stepFromLastEmi !== 0) {
+            newNextDueDate = advanceDueDate(loan.nextDueDate, loan.frequency, stepFromLastEmi);
+          }
+        } else if (amountDiff > 0) {
+          newEmisPaid = Math.max(loan.emisPaid, afterEmis);
+          const step = newEmisPaid - loan.emisPaid;
+          if (step > 0) {
+            newNextDueDate = advanceDueDate(loan.nextDueDate, loan.frequency, step);
+          }
+        } else {
+          const delta = afterEmis - beforeEmis;
+          newEmisPaid = Math.max(0, Math.min(loan.totalEmis, loan.emisPaid + delta));
+          const step = newEmisPaid - loan.emisPaid;
+          if (step !== 0) {
+            newNextDueDate = advanceDueDate(loan.nextDueDate, loan.frequency, step);
+          }
         }
       }
     }
-  }
-  const newStatus = computeLoanStatus(newRemaining, newNextDueDate);
+    const newStatus = computeLoanStatus(newRemaining, newNextDueDate);
 
-  const record: CollectionRecord = {
-    id: recId,
-    receiptNumber: `RF-${shortCode}-E${String(instNo).padStart(2, '0')}`,
-    loanId: loan.id,
-    loanNumber: loan.loanNumber,
-    firmName: loan.firmName,
-    borrowerName: loan.borrower.fullName,
-    rtoNumber: loan.vehicle.rtoNumber,
-    date: `${payDay}T12:00:00.000Z`,
-    dueDate: clampStr(payload.dueDate, 20, ''),
-    kind: 'Regular EMI',
-    mode: VALID_MODES.includes(payload.mode) ? payload.mode : 'Cash',
-    totalAmount: amount,
-    principalComponent,
-    interestComponent,
-    lateFeePaid,
-    balanceAfter: Math.max(0, loan.totalPayable - instNo * loan.emiAmount),
-    referenceId: clampStr(payload.referenceId, 64, `EMI-${instNo}/${loan.totalEmis}`),
-    collectedBy: clampStr(payload.collectedBy, 80, loan.fieldAgent || 'Office Counter'),
-    note: clampStr(payload.note, 200, `EMI #${instNo} of ${loan.totalEmis}`),
-  };
+    const record: CollectionRecord = {
+      id: recId,
+      receiptNumber: `RF-${shortCode}-E${String(instNo).padStart(2, '0')}`,
+      loanId: loan.id,
+      loanNumber: loan.loanNumber,
+      firmName: loan.firmName,
+      borrowerName: loan.borrower.fullName,
+      rtoNumber: loan.vehicle.rtoNumber,
+      date: `${payDay}T12:00:00.000Z`,
+      dueDate: clampStr(payload.dueDate, 20, ''),
+      kind: 'Regular EMI',
+      mode: VALID_MODES.includes(payload.mode) ? payload.mode : 'Cash',
+      totalAmount: amount,
+      principalComponent,
+      interestComponent,
+      lateFeePaid,
+      balanceAfter: Math.max(0, loan.totalPayable - instNo * loan.emiAmount),
+      referenceId: clampStr(payload.referenceId, 64, `EMI-${instNo}/${loan.totalEmis}`),
+      collectedBy: clampStr(payload.collectedBy, 80, loan.fieldAgent || 'Office Counter'),
+      note: clampStr(payload.note, 200, `EMI #${instNo} of ${loan.totalEmis}`),
+    };
 
-  const writer = new ChunkedBatchWriter();
-  const colRef = doc(db, 'users', uid, 'collections', record.id);
-  try {
-    const existingSnap = await getDoc(colRef);
     if (existingSnap.exists()) {
       await writer.update(colRef, {
         date: record.date,
@@ -1610,12 +1622,12 @@ export async function cloudCreateHistoricalReceipt(
     } else {
       await writer.set(colRef, sanitizeCollectionForCreate(uid, record));
     }
-    if (amount !== loan.emiAmount || amountDiff !== 0) {
+    if (grossDiff !== 0 || amountDiff !== 0 || lateFeeDiff !== 0) {
       await writer.update(doc(db, 'users', uid, 'loans', loan.id), {
         remainingBalance: newRemaining,
         totalCollected: newTotalCollected,
         emisPaid: newEmisPaid,
-        lateFeeDue: loan.lateFeeDue,
+        lateFeeDue: newLateFeeDue,
         nextDueDate: newNextDueDate,
         lastPaymentDate: loan.lastPaymentDate || record.date,
         status: newStatus,
@@ -1629,7 +1641,7 @@ export async function cloudCreateHistoricalReceipt(
     await writer.flush();
     return record;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/collections/${record.id}`);
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/collections/${recId}`);
   }
 }
 
@@ -1685,7 +1697,7 @@ export async function cloudVoidCollection(
   const newLastPaymentDate = remainingCols[0]?.date || '';
   const newStatus = computeLoanStatus(newRemaining, newNextDueDate);
 
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     const colRef = doc(db, 'users', uid, 'collections', collectionRecord.id);
     const snap = await getDoc(colRef);
@@ -1833,9 +1845,11 @@ export async function cloudRefinanceLoan(
   };
 
   const fc = computeForeclosureAmount(oldLoan);
+  const lateFeePaid = Math.min(settlement, fc.lateFeeDue);
+  const appliedCash = Math.max(0, settlement - lateFeePaid);
   const interestRatio = oldLoan.totalPayable > 0 ? oldLoan.totalInterest / oldLoan.totalPayable : 0;
-  const interestPart = Math.min(settlement, roundINR(settlement * interestRatio));
-  const principalPart = Math.max(0, settlement - interestPart);
+  const interestPart = Math.min(appliedCash, roundINR(appliedCash * interestRatio));
+  const principalPart = Math.max(0, appliedCash - interestPart);
 
   const closureReceipt: CollectionRecord = {
     id: makeSafeId('col'),
@@ -1852,7 +1866,7 @@ export async function cloudRefinanceLoan(
     totalAmount: settlement,
     principalComponent: principalPart,
     interestComponent: interestPart,
-    lateFeePaid: Math.min(settlement, fc.lateFeeDue),
+    lateFeePaid,
     balanceAfter: 0,
     referenceId: `REFIN-${newLoanNumber}`,
     collectedBy: clampStr(payload.fieldAgent, 80, oldLoan.fieldAgent || 'Office Counter'),
@@ -1863,7 +1877,7 @@ export async function cloudRefinanceLoan(
     ),
   };
 
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     await setDoc(doc(db, 'users', uid, 'loans', newLoan.id), sanitizeLoanForCreate(uid, newLoan));
     await writer.set(
@@ -2257,7 +2271,7 @@ export async function cloudRecordInvestorPayout(
     note: clampStr(payload.note, 200, ''),
   };
 
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     await writer.set(
       doc(db, 'users', uid, 'investorPayouts', payout.id),
@@ -2300,7 +2314,7 @@ export async function cloudUndoInvestorPayout(
     ? latestInterestPayout.date.slice(0, 10)
     : investor.depositDate;
 
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     await writer.delete(doc(db, 'users', uid, 'investorPayouts', payout.id));
     await writer.update(doc(db, 'users', uid, 'investors', investor.id), {
@@ -2372,6 +2386,8 @@ async function shrinkDataUrlIfNeeded(dataUrl: string): Promise<string> {
         canvas.height = Math.max(240, Math.round(img.naturalHeight * scale));
         const ctx = canvas.getContext('2d');
         if (!ctx) break;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         attempt = canvas.toDataURL('image/jpeg', quality);
         scale *= 0.82;
@@ -2446,7 +2462,7 @@ export async function cloudUploadLoanDocument(
       ? { ...loan.vehicle, imageUrl: buildCloudDocUrl(docId) }
       : loan.vehicle;
 
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     await writer.set(doc(db, 'users', uid, 'documents', docId), {
       id: docId,
@@ -2505,7 +2521,7 @@ export async function cloudDeleteLoanDocument(
       ? { ...loan.vehicle, imageUrl: CATEGORY_IMG[loan.vehicle.category] }
       : loan.vehicle;
 
-  const writer = new ChunkedBatchWriter();
+  const writer = new ChunkedBatchWriter(2);
   try {
     await writer.delete(doc(db, 'users', uid, 'documents', docId));
     await writer.update(doc(db, 'users', uid, 'loans', loan.id), {

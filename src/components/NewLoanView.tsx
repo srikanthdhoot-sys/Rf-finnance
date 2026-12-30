@@ -12,6 +12,8 @@ import {
   formatINR,
   formatIndianDate,
   getCustomerIdentityKey,
+  getDaysDeltaFromToday,
+  getIndiaTodayIso,
   getUniqueCustomers,
   normalizeRtoKey,
 } from '../lib/financeMath.ts';
@@ -193,7 +195,7 @@ export const NewLoanView: React.FC<NewLoanViewProps> = ({
   }, [existingLoans, rtoNumber]);
 
   // Simple Interest Loan Terms & Back-Dated Loan Support
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayIso = useMemo(() => getIndiaTodayIso(), []);
   const [disbursementDate, setDisbursementDate] = useState(todayIso);
   const [financeAmount, setFinanceAmount] = useState('');
   const [interestRatePa, setInterestRatePa] = useState('13.5');
@@ -238,10 +240,7 @@ export const NewLoanView: React.FC<NewLoanViewProps> = ({
 
   const liveOpeningStatus = useMemo(() => {
     if (openingRemainingBalance <= 0) return 'Closed' as const;
-    const daysLeft = Math.ceil(
-      (new Date(`${effectiveNextDueDate}T23:59:59Z`).getTime() - Date.now()) /
-        (1000 * 60 * 60 * 24),
-    );
+    const daysLeft = getDaysDeltaFromToday(effectiveNextDueDate);
     if (daysLeft < 0) return 'Overdue' as const;
     if (daysLeft <= 7) return 'Due Soon' as const;
     return 'Active' as const;

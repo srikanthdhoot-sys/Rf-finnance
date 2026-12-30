@@ -41,6 +41,10 @@ export const ManageFirmsModal: React.FC<ManageFirmsModalProps> = ({
       setErrorMsg('Please enter a valid name for all 3 lending firms.');
       return;
     }
+    const extraFirms = lender.firms
+      .slice(3)
+      .filter((n) => n && !cleanedFirms.some((c) => c.toLowerCase() === n.toLowerCase()));
+    const allFirmsToSave = [...cleanedFirms, ...extraFirms];
 
     setSaving(true);
     try {
@@ -50,7 +54,7 @@ export const ManageFirmsModal: React.FC<ManageFirmsModalProps> = ({
         supportPhone: supportPhone.trim(),
         upiHandle: upiHandle.trim(),
         registrationNo: registrationNo.trim(),
-        firms: cleanedFirms,
+        firms: allFirmsToSave,
       });
       onSaved();
       onClose();

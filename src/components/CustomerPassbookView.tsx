@@ -217,7 +217,7 @@ export const CustomerPassbookView: React.FC<CustomerPassbookViewProps> = ({
     activeLoan: ThreeWheelerLoan,
     row: { installmentNo: number; dueDate: string; emiAmount: number; principalPart: number; interestPart: number; closingBalance: number },
   ): CollectionRecord => ({
-    id: `hist-${activeLoan.id}-${row.installmentNo}`,
+    id: `col-hist-${activeLoan.id}-e${row.installmentNo}`,
     receiptNumber: `RF-${activeLoan.loanNumber.replace(/[^A-Z0-9]/gi, '').slice(-5)}-E${String(row.installmentNo).padStart(2, '0')}`,
     loanId: activeLoan.id,
     loanNumber: activeLoan.loanNumber,

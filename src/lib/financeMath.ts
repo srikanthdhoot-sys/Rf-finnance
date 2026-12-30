@@ -143,9 +143,8 @@ export function computeHandLoanLive(
   const dailyInterestAmount =
     (handLoan.remainingPrincipal * (annualizedRatePercent / 100)) / 365;
 
-  const baseDateMs = new Date(`${handLoan.lastInterestSettledDate}T00:00:00Z`).getTime();
-  const daysElapsedSinceLastSettlement = Number.isFinite(baseDateMs)
-    ? Math.max(0, Math.floor((nowMs - baseDateMs) / (1000 * 60 * 60 * 24)))
+  const daysElapsedSinceLastSettlement = handLoan.lastInterestSettledDate
+    ? Math.max(0, -getDaysDeltaFromToday(handLoan.lastInterestSettledDate, nowMs))
     : 0;
 
   const accruedInterestDue = roundINR(dailyInterestAmount * daysElapsedSinceLastSettlement);
@@ -167,10 +166,31 @@ export function computeHandLoanLive(
   };
 }
 
+/** Returns YYYY-MM-DD in India Standard Time (Asia/Kolkata). */
+export function getIndiaTodayIso(nowMs: number = Date.now()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(nowMs));
+  const y = parts.find((p) => p.type === 'year')?.value ?? '';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '';
+  const d = parts.find((p) => p.type === 'day')?.value ?? '';
+  return y && m && d ? `${y}-${m}-${d}` : new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function isoToUtcMidnightMs(isoDate: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((isoDate || '').trim());
+  if (!m) return Number.NaN;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
 export function getDaysDeltaFromToday(isoDate: string, nowMs: number = Date.now()): number {
-  const target = new Date(`${isoDate}T23:59:59Z`).getTime();
-  if (!Number.isFinite(target)) return 0;
-  return Math.ceil((target - nowMs) / (1000 * 60 * 60 * 24));
+  const targetMs = isoToUtcMidnightMs(isoDate);
+  const todayMs = isoToUtcMidnightMs(getIndiaTodayIso(nowMs));
+  if (!Number.isFinite(targetMs) || !Number.isFinite(todayMs)) return 0;
+  return Math.round((targetMs - todayMs) / (1000 * 60 * 60 * 24));
 }
 
 export function getOverdueDays(loan: ThreeWheelerLoan, nowMs: number = Date.now()): number {
@@ -319,10 +339,10 @@ export function buildEmiSchedule(
   const rows: EmiScheduleInstallment[] = [];
   const principalPerEmi =
     loan.totalEmis > 0 ? roundINR(loan.principalAmount / loan.totalEmis) : 0;
-  const interestPerEmi = Math.max(0, loan.emiAmount - principalPerEmi);
   const progress = getLoanEmiProgress(loan);
   const isClosed = loan.status === 'Closed' || loan.remainingBalance <= 0;
   let runningBalance = loan.totalPayable;
+  let remainingPrincipal = Math.max(0, roundINR(loan.principalAmount));
 
   for (let i = 1; i <= loan.totalEmis; i++) {
     const isoDue = advanceDueDate(loan.disbursementDate, loan.frequency, i);
@@ -332,9 +352,10 @@ export function buildEmiSchedule(
         : Math.min(loan.emiAmount, runningBalance);
     const pPart =
       i === loan.totalEmis
-        ? Math.max(0, emi - interestPerEmi)
-        : Math.min(emi, principalPerEmi);
+        ? Math.min(emi, remainingPrincipal)
+        : Math.min(emi, remainingPrincipal, principalPerEmi);
     const iPart = Math.max(0, emi - pPart);
+    remainingPrincipal = Math.max(0, remainingPrincipal - pPart);
     runningBalance = Math.max(0, runningBalance - emi);
 
     let paidAmount = 0;
@@ -535,10 +556,9 @@ export function computeInvestorLive(
   const dailyInterestAmount = (investor.remainingPrincipal * (annualizedRatePercent / 100)) / 365;
 
   const baseDate = investor.lastInterestPaidDate || investor.depositDate;
-  const baseMs = new Date(`${baseDate}T00:00:00Z`).getTime();
-  const daysElapsedSinceLastPayout = Number.isNaN(baseMs)
-    ? 0
-    : Math.max(0, Math.floor((nowMs - baseMs) / (1000 * 60 * 60 * 24)));
+  const daysElapsedSinceLastPayout = baseDate
+    ? Math.max(0, -getDaysDeltaFromToday(baseDate, nowMs))
+    : 0;
 
   const accruedInterestPayable = roundINR(dailyInterestAmount * daysElapsedSinceLastPayout);
   const totalPayableToday = investor.remainingPrincipal + accruedInterestPayable;

@@ -87,6 +87,19 @@ function parseNumber(val: unknown, fallback = 0): number {
   return fallback;
 }
 
+function toValidIsoDate(year: number, month: number, day: number): string {
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1900 || year > 2100) return '';
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return '';
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 function parseExcelDate(val: unknown): string {
   if (val === undefined || val === null || val === '') return '';
   if (typeof val === 'number' && val > 25000 && val < 80000) {
@@ -94,23 +107,27 @@ function parseExcelDate(val: unknown): string {
     const utcDays = Math.floor(val - 25569);
     const d = new Date(utcDays * 86400 * 1000);
     if (!Number.isNaN(d.getTime())) {
-      return d.toISOString().slice(0, 10);
+      return toValidIsoDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
     }
   }
   const str = String(val).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-    return str.slice(0, 10);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+  if (iso) {
+    return toValidIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   }
   // Support DD/MM/YYYY or DD-MM-YYYY (common in India)
   const dmy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmy) {
-    const day = dmy[1].padStart(2, '0');
-    const month = dmy[2].padStart(2, '0');
-    return `${dmy[3]}-${month}-${day}`;
+    return toValidIsoDate(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
+  }
+  // Support 2-digit Indian year DD/MM/YY or DD-MM-YY
+  const dmyShort = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2})$/);
+  if (dmyShort) {
+    return toValidIsoDate(2000 + Number(dmyShort[3]), Number(dmyShort[2]), Number(dmyShort[1]));
   }
   const parsed = new Date(str);
   if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toISOString().slice(0, 10);
+    return toValidIsoDate(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate());
   }
   return '';
 }
@@ -218,9 +235,12 @@ export async function parse3WLoansFile(
       const finalOnRoad =
         onRoadPrice > 0 ? onRoadPrice : principalAmount + Math.max(0, downPayment);
 
-      const interestRatePa = parseNumber(
-        pickCell(norm, ['interestratepa', 'interestrate', 'rate', 'roi', 'interest']),
-        13.5,
+      const interestRatePa = Math.max(
+        0,
+        parseNumber(
+          pickCell(norm, ['interestratepa', 'interestrate', 'rate', 'roi', 'interest']),
+          13.5,
+        ),
       );
       const tenureMonths = Math.max(
         1,
