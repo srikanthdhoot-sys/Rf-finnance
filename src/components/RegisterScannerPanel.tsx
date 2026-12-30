@@ -27,6 +27,7 @@ import type {
 import { calculateLoanQuote, formatINR } from '../lib/financeMath.ts';
 import { compressImageFile, formatFileSize } from '../lib/imageCompress.ts';
 import { cloudBulkImportLoans } from '../lib/cloudStore.ts';
+import { auth } from '../lib/firebase.ts';
 
 interface RegisterScannerPanelProps {
   uid: string;
@@ -281,9 +282,17 @@ export const RegisterScannerPanel: React.FC<RegisterScannerPanelProps> = ({
       const compactSize = formatFileSize(prepared.compressedBytes);
       setScanStageText(`Uploading photo (${compactSize}) & reading details...`);
 
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) {
+        throw new Error('Please sign in with Google before scanning a register page.');
+      }
+
       const res = await fetch('/api/loans/scan-register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           dataUrl: prepared.dataUrl,

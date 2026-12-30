@@ -57,6 +57,7 @@ export const VoidReceiptModal: React.FC<VoidReceiptModalProps> = ({
         target.loan,
         target.collectionRecord,
         allLoanCollections,
+        reason.trim(),
       );
       onVoided();
       onClose();

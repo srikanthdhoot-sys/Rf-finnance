@@ -37,6 +37,7 @@ import {
   computeForeclosureAmount,
   computeHandLoanLive,
   computeInvestorLive,
+  getDaysDeltaFromToday,
   roundINR,
 } from './src/lib/financeMath.ts';
 
@@ -143,6 +144,46 @@ function getGeminiClient(): GoogleGenAI | null {
     });
   }
   return cachedGeminiClient;
+}
+
+let cachedFirebaseApiKey: string | null = null;
+
+function readFirebaseApiKey(): string {
+  if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey;
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: unknown };
+    cachedFirebaseApiKey = typeof cfg.apiKey === 'string' ? cfg.apiKey.trim() : '';
+  } catch {
+    cachedFirebaseApiKey = (process.env.FIREBASE_API_KEY || '').trim();
+  }
+  return cachedFirebaseApiKey;
+}
+
+async function verifyFirebaseBearerToken(req: Request): Promise<string | null> {
+  const authHeader = req.headers.authorization || '';
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  const idToken = match ? match[1].trim() : '';
+  if (!idToken) return null;
+
+  const apiKey = readFirebaseApiKey();
+  if (!apiKey) return null;
+
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      },
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { users?: { localId?: string }[] };
+    return data.users?.[0]?.localId || null;
+  } catch {
+    return null;
+  }
 }
 
 const REGISTER_SCAN_RESPONSE_SCHEMA = {
@@ -2203,6 +2244,14 @@ async function startServer(): Promise<void> {
 
   // Scan a paper register photo or scanned PDF using Gemini Vision and return editable customer rows
   app.post('/api/loans/scan-register', async (req: Request, res: Response) => {
+    const authedUid = await verifyFirebaseBearerToken(req);
+    if (!authedUid) {
+      res.status(401).json({
+        error: 'Please sign in with Google to use the Register Scanner.',
+      });
+      return;
+    }
+
     const parsedFile = parseAndValidateImageDataUrl(req.body?.dataUrl);
     if (!parsedFile) {
       res.status(400).json({
@@ -3302,10 +3351,7 @@ async function startServer(): Promise<void> {
       loan.lastPaymentDate = remainingLoanReceipts[0]?.date;
 
       if (loan.remainingBalance > 0) {
-        const daysLeft = Math.ceil(
-          (new Date(`${loan.nextDueDate}T23:59:59Z`).getTime() - Date.now()) /
-            (1000 * 60 * 60 * 24),
-        );
+        const daysLeft = getDaysDeltaFromToday(loan.nextDueDate);
         loan.status = daysLeft < 0 ? 'Overdue' : daysLeft <= 7 ? 'Due Soon' : 'Active';
         loan.vehicle.hypothecationStatus = 'HP Active';
       }

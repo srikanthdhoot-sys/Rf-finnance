@@ -1650,6 +1650,7 @@ export async function cloudVoidCollection(
   loan: ThreeWheelerLoan,
   collectionRecord: CollectionRecord,
   allLoanCollections: CollectionRecord[],
+  reason?: string,
 ): Promise<void> {
   if (loan.status === 'Closed' && loan.refinancedToLoanId) {
     throw new Error('Receipts on a refinanced-closed loan cannot be voided.');
@@ -1722,6 +1723,30 @@ export async function cloudVoidCollection(
     await writer.flush();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${uid}/collections/${collectionRecord.id}`);
+  }
+
+  const cleanReason = clampStr(reason, 200, '');
+  if (cleanReason.length >= 3) {
+    const logId = makeSafeId('void');
+    try {
+      await setDoc(doc(db, 'users', uid, 'voidLogs', logId), {
+        id: logId,
+        ownerId: uid,
+        collectionId: sanitizeExistingId(collectionRecord.id, 'col'),
+        receiptNumber: clampStr(collectionRecord.receiptNumber, 40, 'UNKNOWN'),
+        loanId: sanitizeExistingId(loan.id, 'loan'),
+        loanNumber: clampStr(loan.loanNumber, 40, 'UNKNOWN'),
+        borrowerName: clampStr(collectionRecord.borrowerName || loan.borrower.fullName, 120, 'Borrower'),
+        firmName: clampStr(collectionRecord.firmName || loan.firmName, 100, DEFAULT_FIRMS[0]),
+        totalAmount: Math.max(0, roundINR(collectionRecord.totalAmount)),
+        reason: cleanReason,
+        voidedAt: new Date().toISOString(),
+        createdAt: serverTimestamp(),
+      });
+    } catch (logErr) {
+      // Non-blocking so voiding still succeeds if updated firestore.rules aren't deployed yet.
+      console.warn('Could not persist void audit log:', logErr);
+    }
   }
 }
 

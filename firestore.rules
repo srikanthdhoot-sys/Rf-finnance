@@ -585,6 +585,46 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid
           && hasParentOffice(userId);
       }
+
+      // ---- Immutable Receipt Void Audit Logs ----
+      match /voidLogs/{logId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(logId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(logId)
+          && hasParentOffice(userId)
+          && incoming().keys().hasAll([
+            'id', 'ownerId', 'collectionId', 'receiptNumber', 'loanId', 'loanNumber',
+            'borrowerName', 'firmName', 'totalAmount', 'reason', 'voidedAt', 'createdAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'ownerId', 'collectionId', 'receiptNumber', 'loanId', 'loanNumber',
+            'borrowerName', 'firmName', 'totalAmount', 'reason', 'voidedAt', 'createdAt'
+          ])
+          && incoming().id == logId
+          && incoming().ownerId == userId
+          && incoming().ownerId == request.auth.uid
+          && isValidId(incoming().collectionId)
+          && incoming().receiptNumber is string && incoming().receiptNumber.size() >= 1 && incoming().receiptNumber.size() <= 40
+          && isValidId(incoming().loanId)
+          && incoming().loanNumber is string && incoming().loanNumber.size() >= 1 && incoming().loanNumber.size() <= 40
+          && incoming().borrowerName is string && incoming().borrowerName.size() >= 1 && incoming().borrowerName.size() <= 120
+          && incoming().firmName is string && incoming().firmName.size() >= 1 && incoming().firmName.size() <= 100
+          && incoming().totalAmount is number && incoming().totalAmount >= 0
+          && incoming().reason is string && incoming().reason.size() >= 3 && incoming().reason.size() <= 200
+          && incoming().voidedAt is string && incoming().voidedAt.size() >= 1 && incoming().voidedAt.size() <= 40
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if false;
+      }
     }
   }
 }
