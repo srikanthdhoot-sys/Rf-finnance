@@ -23,6 +23,11 @@ import type {
   CollectionMode,
   CollectionRecord,
   FuelType,
+  HandLoan,
+  HandLoanPayment,
+  HandLoanPaymentKind,
+  HandLoanRateUnit,
+  HandLoanStatus,
   InvestorDeposit,
   InvestorPayout,
   InvestorPayoutKind,
@@ -46,6 +51,7 @@ import {
   calculateLoanQuote,
   computeForeclosureAmount,
   getDaysDeltaFromToday,
+  getIndiaTodayIso,
   mergeBackdatedLoanCollections,
   normalizeRtoKey,
   roundINR,
@@ -118,8 +124,7 @@ function sanitizeExistingId(raw: unknown, prefix: string): string {
 }
 
 function getTodayIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return getIndiaTodayIso();
 }
 
 function computeLoanStatus(remainingBalance: number, nextDueDate: string): LoanStatus {
@@ -504,6 +509,8 @@ export function subscribeToPortfolio(
   };
   let loans: ThreeWheelerLoan[] = [];
   let rawCollections: CollectionRecord[] = [];
+  let handLoans: HandLoan[] = [];
+  let handLoanPayments: HandLoanPayment[] = [];
   let officeCashbook: OfficeCashbookEntry[] = [];
   let investors: InvestorDeposit[] = [];
   let investorPayouts: InvestorPayout[] = [];
@@ -512,6 +519,8 @@ export function subscribeToPortfolio(
     profile: false,
     loans: false,
     collections: false,
+    handLoans: false,
+    handLoanPayments: false,
     cashbook: false,
     investors: false,
     investorPayouts: false,
@@ -522,6 +531,8 @@ export function subscribeToPortfolio(
       !ready.profile ||
       !ready.loans ||
       !ready.collections ||
+      !ready.handLoans ||
+      !ready.handLoanPayments ||
       !ready.cashbook ||
       !ready.investors ||
       !ready.investorPayouts
@@ -533,6 +544,12 @@ export function subscribeToPortfolio(
       (b.disbursementDate || '').localeCompare(a.disbursementDate || ''),
     );
     const mergedCollections = mergeBackdatedLoanCollections(sortedLoans, rawCollections);
+    const sortedHandLoans = [...handLoans].sort((a, b) =>
+      (b.disbursementDate || '').localeCompare(a.disbursementDate || ''),
+    );
+    const sortedHandLoanPayments = [...handLoanPayments].sort((a, b) =>
+      (b.date || '').localeCompare(a.date || ''),
+    );
     const sortedCashbook = [...officeCashbook].sort((a, b) =>
       (b.date || '').localeCompare(a.date || ''),
     );
@@ -547,8 +564,8 @@ export function subscribeToPortfolio(
       lender,
       loans: sortedLoans,
       collections: mergedCollections,
-      handLoans: [],
-      handLoanPayments: [],
+      handLoans: sortedHandLoans,
+      handLoanPayments: sortedHandLoanPayments,
       officeCashbook: sortedCashbook,
       investors: sortedInvestors,
       investorPayouts: sortedPayouts,
@@ -825,6 +842,101 @@ export function subscribeToPortfolio(
         emitIfReady();
       },
       (err) => reportError(err, OperationType.LIST, `users/${uid}/investorPayouts`),
+    ),
+  );
+
+  const handLoansQuery = query(
+    collection(db, 'users', uid, 'handLoans'),
+    where('ownerId', '==', uid),
+    limit(1000),
+  );
+  unsubs.push(
+    onSnapshot(
+      handLoansQuery,
+      (snap) => {
+        handLoans = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const remaining = Number(d.remainingPrincipal ?? 0);
+          const dueDate = String(d.dueDate || '');
+          const status: HandLoanStatus =
+            d.status === 'Closed' || remaining <= 0
+              ? 'Closed'
+              : dueDate && getDaysDeltaFromToday(dueDate) < 0
+                ? 'Overdue'
+                : 'Active';
+          return {
+            id: docSnap.id,
+            loanNumber: String(d.loanNumber || ''),
+            firmName: String(d.firmName || DEFAULT_FIRMS[0]),
+            borrowerName: String(d.borrowerName || ''),
+            mobile: String(d.mobile || ''),
+            city: String(d.city || ''),
+            linkedRtoNumber: String(d.linkedRtoNumber || ''),
+            referencePerson: String(d.referencePerson || ''),
+            purpose: String(d.purpose || ''),
+            principalAmount: Number(d.principalAmount || 0),
+            remainingPrincipal: remaining,
+            interestRate: Number(d.interestRate || 0),
+            rateUnit: (d.rateUnit === 'Per Annum' ? 'Per Annum' : 'Per Month') as HandLoanRateUnit,
+            durationMonths: Number(d.durationMonths || 6),
+            disbursementDate: String(d.disbursementDate || ''),
+            dueDate,
+            lastInterestSettledDate: String(d.lastInterestSettledDate || d.disbursementDate || ''),
+            totalInterestPaid: Number(d.totalInterestPaid || 0),
+            totalPrincipalPaid: Number(d.totalPrincipalPaid || 0),
+            status,
+            notes: String(d.notes || ''),
+          };
+        });
+        ready.handLoans = true;
+        emitIfReady();
+      },
+      () => {
+        // Fallback gracefully if updated firestore.rules aren't deployed yet
+        handLoans = [];
+        ready.handLoans = true;
+        emitIfReady();
+      },
+    ),
+  );
+
+  const handLoanPaymentsQuery = query(
+    collection(db, 'users', uid, 'handLoanPayments'),
+    where('ownerId', '==', uid),
+    limit(2000),
+  );
+  unsubs.push(
+    onSnapshot(
+      handLoanPaymentsQuery,
+      (snap) => {
+        handLoanPayments = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            receiptNumber: String(d.receiptNumber || ''),
+            handLoanId: String(d.handLoanId || ''),
+            loanNumber: String(d.loanNumber || ''),
+            firmName: String(d.firmName || DEFAULT_FIRMS[0]),
+            borrowerName: String(d.borrowerName || ''),
+            date: String(d.date || ''),
+            kind: (d.kind || 'Interest Only') as HandLoanPaymentKind,
+            mode: (d.mode || 'Cash') as CollectionMode,
+            totalAmount: Number(d.totalAmount || 0),
+            principalPaid: Number(d.principalPaid || 0),
+            interestPaid: Number(d.interestPaid || 0),
+            remainingPrincipalAfter: Number(d.remainingPrincipalAfter || 0),
+            referenceId: String(d.referenceId || ''),
+            note: String(d.note || ''),
+          };
+        });
+        ready.handLoanPayments = true;
+        emitIfReady();
+      },
+      () => {
+        handLoanPayments = [];
+        ready.handLoanPayments = true;
+        emitIfReady();
+      },
     ),
   );
 
@@ -2768,4 +2880,317 @@ export async function cloudRestoreBackupJson(
     }
     handleFirestoreError(error, activeOp, activePath);
   }
+}
+
+// ==================== HAND LOANS (SIMPLE INTEREST) ====================
+
+const VALID_HAND_LOAN_KINDS: HandLoanPaymentKind[] = [
+  'Interest Only',
+  'Principal + Interest',
+  'Full Settlement',
+];
+
+function sanitizeHandLoanForCreate(uid: string, hl: HandLoan): Record<string, unknown> {
+  return {
+    id: sanitizeExistingId(hl.id, 'hl'),
+    ownerId: uid,
+    loanNumber: clampStr(hl.loanNumber, 40, 'HL-001'),
+    firmName: clampStr(hl.firmName, 100, DEFAULT_FIRMS[0]),
+    borrowerName: clampStr(hl.borrowerName, 120, 'Borrower'),
+    mobile: clampStr(hl.mobile, 30, ''),
+    city: clampStr(hl.city, 60, ''),
+    linkedRtoNumber: clampStr(hl.linkedRtoNumber, 30, '').toUpperCase(),
+    referencePerson: clampStr(hl.referencePerson, 120, ''),
+    purpose: clampStr(hl.purpose, 140, 'Hand Loan'),
+    principalAmount: Math.max(1, roundINR(clampNum(hl.principalAmount, 1, 50000000, 1))),
+    remainingPrincipal: Math.max(0, roundINR(clampNum(hl.remainingPrincipal, 0, 50000000, 0))),
+    interestRate: clampNum(hl.interestRate, 0, 60, 0),
+    rateUnit: hl.rateUnit === 'Per Annum' ? 'Per Annum' : 'Per Month',
+    durationMonths: Math.round(clampNum(hl.durationMonths, 1, 120, 6)),
+    disbursementDate: clampStr(hl.disbursementDate, 20, getTodayIso()),
+    dueDate: clampStr(hl.dueDate, 20, getTodayIso()),
+    lastInterestSettledDate: clampStr(
+      hl.lastInterestSettledDate,
+      20,
+      clampStr(hl.disbursementDate, 20, getTodayIso()),
+    ),
+    totalInterestPaid: Math.max(0, roundINR(clampNum(hl.totalInterestPaid, 0, 100000000, 0))),
+    totalPrincipalPaid: Math.max(0, roundINR(clampNum(hl.totalPrincipalPaid, 0, 100000000, 0))),
+    status: hl.status === 'Closed' ? 'Closed' : hl.status === 'Overdue' ? 'Overdue' : 'Active',
+    notes: clampStr(hl.notes, 240, ''),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeHandLoanPaymentForCreate(
+  uid: string,
+  p: HandLoanPayment,
+): Record<string, unknown> {
+  return {
+    id: sanitizeExistingId(p.id, 'hlp'),
+    ownerId: uid,
+    receiptNumber: clampStr(p.receiptNumber, 40, 'HL-RCP'),
+    handLoanId: sanitizeExistingId(p.handLoanId, 'hl'),
+    loanNumber: clampStr(p.loanNumber, 40, 'HL-001'),
+    firmName: clampStr(p.firmName, 100, DEFAULT_FIRMS[0]),
+    borrowerName: clampStr(p.borrowerName, 120, 'Borrower'),
+    date: clampStr(p.date, 40, new Date().toISOString()),
+    kind: VALID_HAND_LOAN_KINDS.includes(p.kind) ? p.kind : 'Interest Only',
+    mode: VALID_MODES.includes(p.mode) ? p.mode : 'Cash',
+    totalAmount: Math.max(1, roundINR(clampNum(p.totalAmount, 1, 100000000, 1))),
+    principalPaid: Math.max(0, roundINR(clampNum(p.principalPaid, 0, 100000000, 0))),
+    interestPaid: Math.max(0, roundINR(clampNum(p.interestPaid, 0, 100000000, 0))),
+    remainingPrincipalAfter: Math.max(0, roundINR(clampNum(p.remainingPrincipalAfter, 0, 100000000, 0))),
+    referenceId: clampStr(p.referenceId, 64, ''),
+    note: clampStr(p.note, 200, ''),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export async function cloudCreateHandLoan(
+  uid: string,
+  existingCount: number,
+  input: {
+    firmName: string;
+    borrowerName: string;
+    mobile: string;
+    city?: string;
+    linkedRtoNumber?: string;
+    referencePerson?: string;
+    purpose?: string;
+    principalAmount: number;
+    interestRate: number;
+    rateUnit: HandLoanRateUnit;
+    durationMonths: number;
+    disbursementDate?: string;
+    dueDate?: string;
+    notes?: string;
+  },
+): Promise<HandLoan> {
+  const borrowerName = clampStr(input.borrowerName, 120);
+  if (borrowerName.length < 2) throw new Error('Enter borrower name.');
+  const principal = roundINR(clampNum(input.principalAmount, 1, 50000000, 0));
+  if (principal < 1) throw new Error('Enter a valid principal amount.');
+  const durationMonths = Math.round(clampNum(input.durationMonths, 1, 120, 6));
+  const todayIso = getTodayIso();
+  const disbDate =
+    input.disbursementDate && /^\d{4}-\d{2}-\d{2}$/.test(input.disbursementDate)
+      ? input.disbursementDate
+      : todayIso;
+  const dueDate =
+    input.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)
+      ? input.dueDate
+      : advanceDueDate(disbDate, 'Monthly', durationMonths);
+  const status: HandLoanStatus = getDaysDeltaFromToday(dueDate) < 0 ? 'Overdue' : 'Active';
+
+  const hl: HandLoan = {
+    id: makeSafeId('hl'),
+    loanNumber: `HL-${new Date().getFullYear()}-${String(existingCount + 1).padStart(3, '0')}${Math.floor(10 + Math.random() * 89)}`,
+    firmName: clampStr(input.firmName, 100, DEFAULT_FIRMS[0]),
+    borrowerName,
+    mobile: clampStr(input.mobile, 30, ''),
+    city: clampStr(input.city, 60, ''),
+    linkedRtoNumber: clampStr(input.linkedRtoNumber, 30, '').toUpperCase(),
+    referencePerson: clampStr(input.referencePerson, 120, ''),
+    purpose: clampStr(input.purpose, 140, 'Hand Loan'),
+    principalAmount: principal,
+    remainingPrincipal: principal,
+    interestRate: clampNum(input.interestRate, 0, 60, 2),
+    rateUnit: input.rateUnit === 'Per Annum' ? 'Per Annum' : 'Per Month',
+    durationMonths,
+    disbursementDate: disbDate,
+    dueDate,
+    lastInterestSettledDate: disbDate,
+    totalInterestPaid: 0,
+    totalPrincipalPaid: 0,
+    status,
+    notes: clampStr(input.notes, 240, ''),
+  };
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'handLoans', hl.id), sanitizeHandLoanForCreate(uid, hl));
+    return hl;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `users/${uid}/handLoans/${hl.id}`);
+  }
+}
+
+export async function cloudRecordHandLoanPayment(
+  uid: string,
+  handLoan: HandLoan,
+  payload: {
+    kind: HandLoanPaymentKind;
+    mode: CollectionMode;
+    interestAmount: number;
+    principalAmount: number;
+    paymentDate?: string;
+    referenceId?: string;
+    note?: string;
+  },
+): Promise<HandLoanPayment> {
+  if (handLoan.status === 'Closed' || handLoan.remainingPrincipal <= 0) {
+    throw new Error('This hand loan is already closed.');
+  }
+  const kind: HandLoanPaymentKind = VALID_HAND_LOAN_KINDS.includes(payload.kind)
+    ? payload.kind
+    : 'Interest Only';
+  const interestPaid = Math.max(0, roundINR(clampNum(payload.interestAmount, 0, 100000000, 0)));
+  const rawPrincipal =
+    kind === 'Full Settlement'
+      ? handLoan.remainingPrincipal
+      : kind === 'Interest Only'
+        ? 0
+        : roundINR(clampNum(payload.principalAmount, 0, handLoan.remainingPrincipal, 0));
+  const principalPaid = Math.min(handLoan.remainingPrincipal, rawPrincipal);
+  const totalAmount = interestPaid + principalPaid;
+  if (totalAmount <= 0) {
+    throw new Error('Enter an interest or principal amount greater than ₹0.');
+  }
+
+  const nextRemaining = Math.max(0, handLoan.remainingPrincipal - principalPaid);
+  const nextStatus: HandLoanStatus =
+    nextRemaining <= 0
+      ? 'Closed'
+      : getDaysDeltaFromToday(handLoan.dueDate) < 0
+        ? 'Overdue'
+        : 'Active';
+  const payDay =
+    payload.paymentDate && /^\d{4}-\d{2}-\d{2}$/.test(payload.paymentDate)
+      ? payload.paymentDate
+      : getTodayIso();
+
+  const payment: HandLoanPayment = {
+    id: makeSafeId('hlp'),
+    receiptNumber: generateReceiptNumber('HL'),
+    handLoanId: handLoan.id,
+    loanNumber: handLoan.loanNumber,
+    firmName: handLoan.firmName,
+    borrowerName: handLoan.borrowerName,
+    date: `${payDay}T12:00:00.000Z`,
+    kind,
+    mode: VALID_MODES.includes(payload.mode) ? payload.mode : 'Cash',
+    totalAmount,
+    principalPaid,
+    interestPaid,
+    remainingPrincipalAfter: nextRemaining,
+    referenceId: clampStr(payload.referenceId, 64, `HL/${Date.now().toString().slice(-6)}`),
+    note: clampStr(payload.note, 200, ''),
+  };
+
+  const writer = new ChunkedBatchWriter(2);
+  try {
+    await writer.set(
+      doc(db, 'users', uid, 'handLoanPayments', payment.id),
+      sanitizeHandLoanPaymentForCreate(uid, payment),
+    );
+    await writer.update(doc(db, 'users', uid, 'handLoans', handLoan.id), {
+      remainingPrincipal: nextRemaining,
+      lastInterestSettledDate: interestPaid > 0 ? payDay : handLoan.lastInterestSettledDate,
+      totalInterestPaid: roundINR(handLoan.totalInterestPaid + interestPaid),
+      totalPrincipalPaid: roundINR(handLoan.totalPrincipalPaid + principalPaid),
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+    await writer.flush();
+    return payment;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/handLoanPayments/${payment.id}`);
+  }
+}
+
+export async function cloudVoidHandLoanPayment(
+  uid: string,
+  handLoan: HandLoan,
+  payment: HandLoanPayment,
+  allPaymentsForLoan: HandLoanPayment[],
+): Promise<void> {
+  const nextRemaining = Math.min(
+    handLoan.principalAmount,
+    roundINR(handLoan.remainingPrincipal + payment.principalPaid),
+  );
+  const nextTotalInterest = Math.max(0, roundINR(handLoan.totalInterestPaid - payment.interestPaid));
+  const nextTotalPrincipal = Math.max(
+    0,
+    roundINR(handLoan.totalPrincipalPaid - payment.principalPaid),
+  );
+  const latestInterest = allPaymentsForLoan
+    .filter((p) => p.id !== payment.id && p.interestPaid > 0)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const nextLastDate = latestInterest
+    ? latestInterest.date.slice(0, 10)
+    : handLoan.disbursementDate;
+  const nextStatus: HandLoanStatus =
+    nextRemaining <= 0
+      ? 'Closed'
+      : getDaysDeltaFromToday(handLoan.dueDate) < 0
+        ? 'Overdue'
+        : 'Active';
+
+  const writer = new ChunkedBatchWriter(2);
+  try {
+    await writer.delete(doc(db, 'users', uid, 'handLoanPayments', payment.id));
+    await writer.update(doc(db, 'users', uid, 'handLoans', handLoan.id), {
+      remainingPrincipal: nextRemaining,
+      lastInterestSettledDate: nextLastDate,
+      totalInterestPaid: nextTotalInterest,
+      totalPrincipalPaid: nextTotalPrincipal,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+    await writer.flush();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}/handLoanPayments/${payment.id}`);
+  }
+}
+
+// ==================== VOID AUDIT LOGS ====================
+
+export interface VoidLogEntry {
+  id: string;
+  collectionId: string;
+  receiptNumber: string;
+  loanId: string;
+  loanNumber: string;
+  borrowerName: string;
+  firmName: string;
+  totalAmount: number;
+  reason: string;
+  voidedAt: string;
+}
+
+export function subscribeToVoidLogs(
+  uid: string,
+  onData: (logs: VoidLogEntry[]) => void,
+): Unsubscribe {
+  const q = query(
+    collection(db, 'users', uid, 'voidLogs'),
+    where('ownerId', '==', uid),
+    limit(500),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            collectionId: String(d.collectionId || ''),
+            receiptNumber: String(d.receiptNumber || ''),
+            loanId: String(d.loanId || ''),
+            loanNumber: String(d.loanNumber || ''),
+            borrowerName: String(d.borrowerName || ''),
+            firmName: String(d.firmName || DEFAULT_FIRMS[0]),
+            totalAmount: Number(d.totalAmount || 0),
+            reason: String(d.reason || ''),
+            voidedAt: String(d.voidedAt || ''),
+          };
+        })
+        .sort((a, b) => b.voidedAt.localeCompare(a.voidedAt));
+      onData(rows);
+    },
+    () => onData([]),
+  );
 }

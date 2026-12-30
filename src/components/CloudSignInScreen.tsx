@@ -20,6 +20,8 @@ export const CloudSignInScreen: React.FC = () => {
         setErrorMsg('Your browser blocked the Google sign-in popup. Please allow popups for this site and try again.');
       } else if (code === 'auth/unauthorized-domain') {
         setErrorMsg('This domain is not authorized for Google Sign-In yet. Add this URL in Firebase Console → Authentication → Settings → Authorized domains.');
+      } else if (code === 'auth/internal-error') {
+        setErrorMsg('Google Sign-In cannot open inside an embedded or sandboxed preview. Please open the live HTTPS link directly in Chrome or Safari on your phone or computer.');
       } else {
         setErrorMsg(
           err instanceof Error

@@ -1,0 +1,9 @@
+.git/
+.env*
+coverage/
+*.log
+*.tsbuildinfo
+src/test/
+data/
+node_modules/
+server.mjs

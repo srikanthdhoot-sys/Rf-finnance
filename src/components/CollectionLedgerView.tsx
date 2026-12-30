@@ -14,6 +14,8 @@ import {
   RotateCcw,
   Scale,
   Wallet,
+  HandCoins,
+  History,
 } from 'lucide-react';
 import type {
   CollectionMode,
@@ -42,8 +44,17 @@ import {
 import { VoidReceiptModal, type VoidReceiptTarget } from './VoidReceiptModal.tsx';
 import { CaTaxAccountantPanel } from './CaTaxAccountantPanel.tsx';
 import { OfficeCashbookPanel } from './OfficeCashbookPanel.tsx';
+import { HandLoansPanel } from './HandLoansPanel.tsx';
+import { VoidHistoryPanel } from './VoidHistoryPanel.tsx';
 
-export type LedgerSubTab = 'cash-sheet' | 'cashbook' | 'profit' | 'tax-ca' | 'register';
+export type LedgerSubTab =
+  | 'cash-sheet'
+  | 'cashbook'
+  | 'hand-loans'
+  | 'profit'
+  | 'tax-ca'
+  | 'register'
+  | 'void-logs';
 
 interface CollectionLedgerViewProps {
   uid: string;
@@ -57,6 +68,7 @@ interface CollectionLedgerViewProps {
   branchCity: string;
   registrationNo: string;
   supportPhone: string;
+  upiHandle?: string;
   initialTab?: LedgerSubTab;
   onSelectReceipt: (record: CollectionRecord) => void;
   onOpenEodSummary: (firmName: string) => void;
@@ -94,6 +106,7 @@ export const CollectionLedgerView: React.FC<CollectionLedgerViewProps> = ({
   branchCity,
   registrationNo,
   supportPhone,
+  upiHandle,
   initialTab,
   onSelectReceipt,
   onOpenEodSummary,
@@ -654,6 +667,18 @@ export const CollectionLedgerView: React.FC<CollectionLedgerViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setLedgerTab('hand-loans')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              ledgerTab === 'hand-loans'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <HandCoins className="h-3.5 w-3.5 text-[#0d6e5d]" />
+            Hand Loans ({handLoans.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setLedgerTab('profit')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
               ledgerTab === 'profit'
@@ -687,6 +712,18 @@ export const CollectionLedgerView: React.FC<CollectionLedgerViewProps> = ({
           >
             <ReceiptText className="h-3.5 w-3.5 text-[#0d6e5d]" />
             All Receipts ({collections.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setLedgerTab('void-logs')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              ledgerTab === 'void-logs'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <History className="h-3.5 w-3.5 text-[#0d6e5d]" />
+            Void History
           </button>
         </div>
 
@@ -764,6 +801,19 @@ export const CollectionLedgerView: React.FC<CollectionLedgerViewProps> = ({
           officeCashbook={officeCashbook}
           onDataChanged={onDataChanged}
         />
+      ) : ledgerTab === 'hand-loans' ? (
+        <HandLoansPanel
+          uid={uid}
+          businessName={businessName}
+          upiHandle={upiHandle}
+          firms={allFirmOptions}
+          selectedFirm={selectedFirm}
+          handLoans={handLoans}
+          handLoanPayments={handLoanPayments}
+          onDataChanged={onDataChanged}
+        />
+      ) : ledgerTab === 'void-logs' ? (
+        <VoidHistoryPanel uid={uid} selectedFirm={selectedFirm} />
       ) : ledgerTab === 'tax-ca' ? (
         <CaTaxAccountantPanel
           businessName={businessName}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   LayoutDashboard,
@@ -34,18 +34,40 @@ import { formatINR, getOverdueDays } from './lib/financeMath.ts';
 import { exportFullBusinessExcel } from './lib/excelExport.ts';
 import { CloudSignInScreen } from './components/CloudSignInScreen.tsx';
 import { PortfolioDashboardView } from './components/PortfolioDashboardView.tsx';
-import { NewLoanView } from './components/NewLoanView.tsx';
-import { CollectEmiView } from './components/CollectEmiView.tsx';
-import { OverdueQueueView } from './components/OverdueQueueView.tsx';
-import { CollectionLedgerView, type LedgerSubTab } from './components/CollectionLedgerView.tsx';
-import { CustomerPassbookView } from './components/CustomerPassbookView.tsx';
+import type { LedgerSubTab } from './components/CollectionLedgerView.tsx';
+import type { BulkImportMode } from './components/BulkImportView.tsx';
 import { CollectionReceiptModal } from './components/CollectionReceiptModal.tsx';
 import { ManageFirmsModal } from './components/ManageFirmsModal.tsx';
 import { BackupRestoreModal } from './components/BackupRestoreModal.tsx';
-import { BulkImportView, type BulkImportMode } from './components/BulkImportView.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { OwnerEodSummaryModal } from './components/OwnerEodSummaryModal.tsx';
+
+const NewLoanView = lazy(() =>
+  import('./components/NewLoanView.tsx').then((m) => ({ default: m.NewLoanView })),
+);
+const CollectEmiView = lazy(() =>
+  import('./components/CollectEmiView.tsx').then((m) => ({ default: m.CollectEmiView })),
+);
+const OverdueQueueView = lazy(() =>
+  import('./components/OverdueQueueView.tsx').then((m) => ({ default: m.OverdueQueueView })),
+);
+const CollectionLedgerView = lazy(() =>
+  import('./components/CollectionLedgerView.tsx').then((m) => ({ default: m.CollectionLedgerView })),
+);
+const CustomerPassbookView = lazy(() =>
+  import('./components/CustomerPassbookView.tsx').then((m) => ({ default: m.CustomerPassbookView })),
+);
+const BulkImportView = lazy(() =>
+  import('./components/BulkImportView.tsx').then((m) => ({ default: m.BulkImportView })),
+);
+
+const ViewLoadingFallback = () => (
+  <div className="space-y-4 animate-pulse">
+    <div className="h-28 rounded-xl border border-slate-200 bg-white" />
+    <div className="h-64 rounded-xl border border-slate-200 bg-white" />
+  </div>
+);
 
 type NavSection =
   | 'portfolio'
@@ -660,107 +682,110 @@ export default function App() {
                 />
               )}
 
-              {activeNav === 'new-loan' && (
-                <NewLoanView
-                  uid={currentUser.uid}
-                  firms={portfolio.lender.firms}
-                  existingLoans={portfolio.loans}
-                  prefillFromLoan={newLoanPrefill}
-                  onLoanDisbursed={(newLoanId) => {
-                    setNewLoanPrefill(null);
-                    handleOpenPassbook(newLoanId);
-                  }}
-                  onOpenManageFirms={() => setShowManageFirms(true)}
-                  onCancel={() => {
-                    setNewLoanPrefill(null);
-                    setActiveNav('portfolio');
-                  }}
-                />
-              )}
+              <Suspense fallback={<ViewLoadingFallback />}>
+                {activeNav === 'new-loan' && (
+                  <NewLoanView
+                    uid={currentUser.uid}
+                    firms={portfolio.lender.firms}
+                    existingLoans={portfolio.loans}
+                    prefillFromLoan={newLoanPrefill}
+                    onLoanDisbursed={(newLoanId) => {
+                      setNewLoanPrefill(null);
+                      handleOpenPassbook(newLoanId);
+                    }}
+                    onOpenManageFirms={() => setShowManageFirms(true)}
+                    onCancel={() => {
+                      setNewLoanPrefill(null);
+                      setActiveNav('portfolio');
+                    }}
+                  />
+                )}
 
-              {activeNav === 'collect' && (
-                <CollectEmiView
-                  uid={currentUser.uid}
-                  loans={portfolio.loans}
-                  initialLoanId={selectedLoanId}
-                  businessName={portfolio.lender.businessName}
-                  upiHandle={portfolio.lender.upiHandle}
-                  isCustomerMode={customerPayFlow}
-                  onPaymentRecorded={() => {}}
-                  onDone={() => {
-                    setActiveNav(customerPayFlow ? 'passbook' : 'portfolio');
-                    setCustomerPayFlow(false);
-                  }}
-                />
-              )}
+                {activeNav === 'collect' && (
+                  <CollectEmiView
+                    uid={currentUser.uid}
+                    loans={portfolio.loans}
+                    initialLoanId={selectedLoanId}
+                    businessName={portfolio.lender.businessName}
+                    upiHandle={portfolio.lender.upiHandle}
+                    isCustomerMode={customerPayFlow}
+                    onPaymentRecorded={() => {}}
+                    onDone={() => {
+                      setActiveNav(customerPayFlow ? 'passbook' : 'portfolio');
+                      setCustomerPayFlow(false);
+                    }}
+                  />
+                )}
 
-              {activeNav === 'overdue' && (
-                <OverdueQueueView
-                  loans={portfolio.loans}
-                  firms={portfolio.lender.firms}
-                  businessName={portfolio.lender.businessName}
-                  upiHandle={portfolio.lender.upiHandle}
-                  nowMs={nowMs}
-                  onCollectEmi={(loanId) => handleOpenCollect(loanId, false)}
-                  onOpenPassbook={handleOpenPassbook}
-                />
-              )}
+                {activeNav === 'overdue' && (
+                  <OverdueQueueView
+                    loans={portfolio.loans}
+                    firms={portfolio.lender.firms}
+                    businessName={portfolio.lender.businessName}
+                    upiHandle={portfolio.lender.upiHandle}
+                    nowMs={nowMs}
+                    onCollectEmi={(loanId) => handleOpenCollect(loanId, false)}
+                    onOpenPassbook={handleOpenPassbook}
+                  />
+                )}
 
-              {activeNav === 'ledger' && (
-                <CollectionLedgerView
-                  uid={currentUser.uid}
-                  collections={portfolio.collections}
-                  handLoans={portfolio.handLoans ?? []}
-                  handLoanPayments={portfolio.handLoanPayments ?? []}
-                  officeCashbook={portfolio.officeCashbook ?? []}
-                  loans={portfolio.loans}
-                  firms={portfolio.lender.firms}
-                  businessName={portfolio.lender.businessName}
-                  branchCity={portfolio.lender.branchCity}
-                  registrationNo={portfolio.lender.registrationNo}
-                  supportPhone={portfolio.lender.supportPhone}
-                  initialTab={ledgerInitialTab}
-                  onSelectReceipt={(rec) => setActiveReceipt(rec)}
-                  onOpenEodSummary={(firm) => setEodSummaryFirm(firm)}
-                  onDataChanged={() => {}}
-                />
-              )}
+                {activeNav === 'ledger' && (
+                  <CollectionLedgerView
+                    uid={currentUser.uid}
+                    collections={portfolio.collections}
+                    handLoans={portfolio.handLoans ?? []}
+                    handLoanPayments={portfolio.handLoanPayments ?? []}
+                    officeCashbook={portfolio.officeCashbook ?? []}
+                    loans={portfolio.loans}
+                    firms={portfolio.lender.firms}
+                    businessName={portfolio.lender.businessName}
+                    branchCity={portfolio.lender.branchCity}
+                    registrationNo={portfolio.lender.registrationNo}
+                    supportPhone={portfolio.lender.supportPhone}
+                    upiHandle={portfolio.lender.upiHandle}
+                    initialTab={ledgerInitialTab}
+                    onSelectReceipt={(rec) => setActiveReceipt(rec)}
+                    onOpenEodSummary={(firm) => setEodSummaryFirm(firm)}
+                    onDataChanged={() => {}}
+                  />
+                )}
 
-              {activeNav === 'passbook' && (
-                <CustomerPassbookView
-                  uid={currentUser.uid}
-                  loans={portfolio.loans}
-                  firms={portfolio.lender.firms}
-                  selectedLoanId={selectedLoanId}
-                  collections={portfolio.collections}
-                  businessName={portfolio.lender.businessName}
-                  branchCity={portfolio.lender.branchCity}
-                  registrationNo={portfolio.lender.registrationNo}
-                  supportPhone={portfolio.lender.supportPhone}
-                  upiHandle={portfolio.lender.upiHandle}
-                  nowMs={nowMs}
-                  onSelectLoan={(id) => setSelectedLoanId(id)}
-                  onPayNow={(loanId) => handleOpenCollect(loanId, true)}
-                  onSelectReceipt={(rec) => setActiveReceipt(rec)}
-                  onAddAnotherVehicle={handleAddAnotherVehicle}
-                  onLoanUpdated={() => {}}
-                />
-              )}
+                {activeNav === 'passbook' && (
+                  <CustomerPassbookView
+                    uid={currentUser.uid}
+                    loans={portfolio.loans}
+                    firms={portfolio.lender.firms}
+                    selectedLoanId={selectedLoanId}
+                    collections={portfolio.collections}
+                    businessName={portfolio.lender.businessName}
+                    branchCity={portfolio.lender.branchCity}
+                    registrationNo={portfolio.lender.registrationNo}
+                    supportPhone={portfolio.lender.supportPhone}
+                    upiHandle={portfolio.lender.upiHandle}
+                    nowMs={nowMs}
+                    onSelectLoan={(id) => setSelectedLoanId(id)}
+                    onPayNow={(loanId) => handleOpenCollect(loanId, true)}
+                    onSelectReceipt={(rec) => setActiveReceipt(rec)}
+                    onAddAnotherVehicle={handleAddAnotherVehicle}
+                    onLoanUpdated={() => {}}
+                  />
+                )}
 
-              {activeNav === 'import' && (
-                <BulkImportView
-                  uid={currentUser.uid}
-                  portfolio={portfolio}
-                  firms={portfolio.lender.firms}
-                  branchCity={portfolio.lender.branchCity}
-                  existingLoanCount={portfolio.loans.length}
-                  initialMode={importInitialMode}
-                  onDataChanged={() => {}}
-                  onImportComplete={() => {
-                    setActiveNav('portfolio');
-                  }}
-                />
-              )}
+                {activeNav === 'import' && (
+                  <BulkImportView
+                    uid={currentUser.uid}
+                    portfolio={portfolio}
+                    firms={portfolio.lender.firms}
+                    branchCity={portfolio.lender.branchCity}
+                    existingLoanCount={portfolio.loans.length}
+                    initialMode={importInitialMode}
+                    onDataChanged={() => {}}
+                    onImportComplete={() => {
+                      setActiveNav('portfolio');
+                    }}
+                  />
+                )}
+              </Suspense>
             </>
           )}
         </main>

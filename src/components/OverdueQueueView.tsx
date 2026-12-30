@@ -8,6 +8,7 @@ import {
   formatIndianDate,
   formatTelHref,
   getDaysDeltaFromToday,
+  getLoanEmiProgress,
   getOverdueDays,
 } from '../lib/financeMath.ts';
 
@@ -37,18 +38,25 @@ export const OverdueQueueView: React.FC<OverdueQueueViewProps> = ({
     return loans
       .filter((l) => l.status !== 'Closed')
       .filter((l) => selectedFirm === 'All' || l.firmName === selectedFirm)
-      .map((l) => ({
-        loan: l,
-        overdueDays: getOverdueDays(l, nowMs),
-        daysDelta: getDaysDeltaFromToday(l.nextDueDate, nowMs),
-      }))
+      .map((l) => {
+        const progress = getLoanEmiProgress(l);
+        return {
+          loan: l,
+          overdueDays: getOverdueDays(l, nowMs),
+          daysDelta: getDaysDeltaFromToday(l.nextDueDate, nowMs),
+          emiBalanceDue:
+            progress.partialPaidTowardNextEmi > 0
+              ? progress.nextEmiBalanceDue
+              : l.emiAmount,
+        };
+      })
       .filter((item) => item.overdueDays > 0 || item.daysDelta <= 10)
       .sort((a, b) => a.daysDelta - b.daysDelta);
   }, [loans, selectedFirm, nowMs]);
 
   const overdueOnly = queue.filter((q) => q.overdueDays > 0);
   const totalDemand = queue.reduce(
-    (sum, item) => sum + item.loan.emiAmount + item.loan.lateFeeDue,
+    (sum, item) => sum + item.emiBalanceDue + item.loan.lateFeeDue,
     0,
   );
 

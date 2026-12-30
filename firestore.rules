@@ -625,6 +625,150 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if false;
       }
+
+      // ---- Simple-Interest Hand Loans ----
+      match /handLoans/{handLoanId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(handLoanId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(handLoanId)
+          && hasParentOffice(userId)
+          && incoming().keys().hasAll([
+            'id', 'ownerId', 'loanNumber', 'firmName', 'borrowerName', 'mobile', 'city',
+            'linkedRtoNumber', 'referencePerson', 'purpose', 'principalAmount',
+            'remainingPrincipal', 'interestRate', 'rateUnit', 'durationMonths',
+            'disbursementDate', 'dueDate', 'lastInterestSettledDate',
+            'totalInterestPaid', 'totalPrincipalPaid', 'status', 'notes',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'ownerId', 'loanNumber', 'firmName', 'borrowerName', 'mobile', 'city',
+            'linkedRtoNumber', 'referencePerson', 'purpose', 'principalAmount',
+            'remainingPrincipal', 'interestRate', 'rateUnit', 'durationMonths',
+            'disbursementDate', 'dueDate', 'lastInterestSettledDate',
+            'totalInterestPaid', 'totalPrincipalPaid', 'status', 'notes',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().id == handLoanId
+          && incoming().ownerId == userId
+          && incoming().ownerId == request.auth.uid
+          && incoming().loanNumber is string && incoming().loanNumber.size() >= 1 && incoming().loanNumber.size() <= 40
+          && incoming().firmName is string && incoming().firmName.size() >= 1 && incoming().firmName.size() <= 100
+          && incoming().borrowerName is string && incoming().borrowerName.size() >= 1 && incoming().borrowerName.size() <= 120
+          && incoming().mobile is string && incoming().mobile.size() <= 30
+          && incoming().city is string && incoming().city.size() <= 60
+          && incoming().linkedRtoNumber is string && incoming().linkedRtoNumber.size() <= 30
+          && incoming().referencePerson is string && incoming().referencePerson.size() <= 120
+          && incoming().purpose is string && incoming().purpose.size() <= 140
+          && incoming().principalAmount is number && incoming().principalAmount >= 1 && incoming().principalAmount <= 50000000
+          && incoming().remainingPrincipal is number && incoming().remainingPrincipal >= 0
+          && incoming().interestRate is number && incoming().interestRate >= 0 && incoming().interestRate <= 60
+          && incoming().rateUnit in ['Per Month', 'Per Annum']
+          && incoming().durationMonths is number && incoming().durationMonths >= 1 && incoming().durationMonths <= 120
+          && incoming().disbursementDate is string && incoming().disbursementDate.size() <= 20
+          && incoming().dueDate is string && incoming().dueDate.size() <= 20
+          && incoming().lastInterestSettledDate is string && incoming().lastInterestSettledDate.size() <= 20
+          && incoming().totalInterestPaid is number && incoming().totalInterestPaid >= 0
+          && incoming().totalPrincipalPaid is number && incoming().totalPrincipalPaid >= 0
+          && incoming().status in ['Active', 'Overdue', 'Closed']
+          && incoming().notes is string && incoming().notes.size() <= 240
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(handLoanId)
+          && hasParentOffice(userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'remainingPrincipal', 'lastInterestSettledDate',
+              'totalInterestPaid', 'totalPrincipalPaid', 'status', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['firmName', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(handLoanId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
+
+      // ---- Hand Loan Payments ----
+      match /handLoanPayments/{paymentId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && hasParentOffice(userId)
+          && exists(/databases/$(database)/documents/users/$(userId)/handLoans/$(incoming().handLoanId))
+          && incoming().keys().hasAll([
+            'id', 'ownerId', 'receiptNumber', 'handLoanId', 'loanNumber', 'firmName',
+            'borrowerName', 'date', 'kind', 'mode', 'totalAmount', 'principalPaid',
+            'interestPaid', 'remainingPrincipalAfter', 'referenceId', 'note',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'ownerId', 'receiptNumber', 'handLoanId', 'loanNumber', 'firmName',
+            'borrowerName', 'date', 'kind', 'mode', 'totalAmount', 'principalPaid',
+            'interestPaid', 'remainingPrincipalAfter', 'referenceId', 'note',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().id == paymentId
+          && incoming().ownerId == userId
+          && incoming().ownerId == request.auth.uid
+          && isValidId(incoming().handLoanId)
+          && incoming().receiptNumber is string && incoming().receiptNumber.size() >= 1 && incoming().receiptNumber.size() <= 40
+          && incoming().loanNumber is string && incoming().loanNumber.size() >= 1 && incoming().loanNumber.size() <= 40
+          && incoming().firmName is string && incoming().firmName.size() >= 1 && incoming().firmName.size() <= 100
+          && incoming().borrowerName is string && incoming().borrowerName.size() >= 1 && incoming().borrowerName.size() <= 120
+          && incoming().date is string && incoming().date.size() >= 1 && incoming().date.size() <= 40
+          && incoming().kind in ['Interest Only', 'Principal + Interest', 'Full Settlement']
+          && isValidMode(incoming().mode)
+          && incoming().totalAmount is number && incoming().totalAmount >= 1 && incoming().totalAmount <= 100000000
+          && incoming().principalPaid is number && incoming().principalPaid >= 0
+          && incoming().interestPaid is number && incoming().interestPaid >= 0
+          && incoming().remainingPrincipalAfter is number && incoming().remainingPrincipalAfter >= 0
+          && incoming().referenceId is string && incoming().referenceId.size() <= 64
+          && incoming().note is string && incoming().note.size() <= 200
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && hasParentOffice(userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().handLoanId == existing().handLoanId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['firmName', 'updatedAt']);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && existing().ownerId == request.auth.uid
+          && hasParentOffice(userId);
+      }
     }
   }
 }
