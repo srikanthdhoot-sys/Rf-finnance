@@ -350,13 +350,15 @@ export function buildEmiSchedule(
       i === loan.totalEmis
         ? Math.max(0, runningBalance)
         : Math.min(loan.emiAmount, runningBalance);
+    const nextRunningBalance = Math.max(0, runningBalance - emi);
+    const minPrincipalNeeded = Math.max(0, remainingPrincipal - nextRunningBalance);
     const pPart =
       i === loan.totalEmis
         ? Math.min(emi, remainingPrincipal)
-        : Math.min(emi, remainingPrincipal, principalPerEmi);
+        : Math.min(emi, remainingPrincipal, Math.max(principalPerEmi, minPrincipalNeeded));
     const iPart = Math.max(0, emi - pPart);
     remainingPrincipal = Math.max(0, remainingPrincipal - pPart);
-    runningBalance = Math.max(0, runningBalance - emi);
+    runningBalance = nextRunningBalance;
 
     let paidAmount = 0;
     let balanceDue = emi;
