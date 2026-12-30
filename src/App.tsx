@@ -31,17 +31,26 @@ import {
   subscribeToPortfolio,
 } from './lib/cloudStore.ts';
 import { formatINR, getOverdueDays } from './lib/financeMath.ts';
-import { exportFullBusinessExcel } from './lib/excelExport.ts';
 import { CloudSignInScreen } from './components/CloudSignInScreen.tsx';
 import { PortfolioDashboardView } from './components/PortfolioDashboardView.tsx';
 import type { LedgerSubTab } from './components/CollectionLedgerView.tsx';
 import type { BulkImportMode } from './components/BulkImportView.tsx';
-import { CollectionReceiptModal } from './components/CollectionReceiptModal.tsx';
 import { ManageFirmsModal } from './components/ManageFirmsModal.tsx';
 import { BackupRestoreModal } from './components/BackupRestoreModal.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { OwnerEodSummaryModal } from './components/OwnerEodSummaryModal.tsx';
+
+const CollectionReceiptModal = lazy(() =>
+  import('./components/CollectionReceiptModal.tsx').then((m) => ({
+    default: m.CollectionReceiptModal,
+  })),
+);
+
+async function triggerFullExcelExport(portfolio: LenderPortfolioState, firm: string) {
+  const { exportFullBusinessExcel } = await import('./lib/excelExport.ts');
+  exportFullBusinessExcel(portfolio, firm);
+}
 
 const NewLoanView = lazy(() =>
   import('./components/NewLoanView.tsx').then((m) => ({ default: m.NewLoanView })),
@@ -370,7 +379,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => exportFullBusinessExcel(portfolio, 'All')}
+            onClick={() => void triggerFullExcelExport(portfolio, 'All')}
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-[#0d6e5d]" />
@@ -527,7 +536,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    exportFullBusinessExcel(portfolio, 'All');
+                    void triggerFullExcelExport(portfolio, 'All');
                     setMobileMenuOpen(false);
                   }}
                   className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800 active:scale-[0.98]"
@@ -669,7 +678,7 @@ export default function App() {
                   onSelectReceipt={(rec) => setActiveReceipt(rec)}
                   onOpenOverdueQueue={() => setActiveNav('overdue')}
                   onOpenManageFirms={() => setShowManageFirms(true)}
-                  onExportExcel={(firm) => exportFullBusinessExcel(portfolio, firm)}
+                  onExportExcel={(firm) => void triggerFullExcelExport(portfolio, firm)}
                   onOpenBulkImport={() => {
                     setImportInitialMode('3w');
                     setActiveNav('import');
@@ -863,18 +872,20 @@ export default function App() {
       <OfflineIndicator />
 
       {activeReceipt && portfolio && (
-        <CollectionReceiptModal
-          record={activeReceipt}
-          businessName={portfolio.lender.businessName}
-          borrowerMobile={
-            portfolio.loans.find((l) => l.id === activeReceipt.loanId)?.borrower.mobile
-          }
-          currentDueDate={activeReceipt.dueDate}
-          nextDueDate={
-            portfolio.loans.find((l) => l.id === activeReceipt.loanId)?.nextDueDate
-          }
-          onClose={() => setActiveReceipt(null)}
-        />
+        <Suspense fallback={null}>
+          <CollectionReceiptModal
+            record={activeReceipt}
+            businessName={portfolio.lender.businessName}
+            borrowerMobile={
+              portfolio.loans.find((l) => l.id === activeReceipt.loanId)?.borrower.mobile
+            }
+            currentDueDate={activeReceipt.dueDate}
+            nextDueDate={
+              portfolio.loans.find((l) => l.id === activeReceipt.loanId)?.nextDueDate
+            }
+            onClose={() => setActiveReceipt(null)}
+          />
+        </Suspense>
       )}
 
       {showManageFirms && portfolio && (

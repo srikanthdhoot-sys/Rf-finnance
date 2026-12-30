@@ -10,6 +10,7 @@ import {
   computeForeclosureAmount,
   computeHandLoanLive,
   computeInvestorLive,
+  getBorrowerRepeatHistory,
   getCustomerExposureSummary,
   getDaysDeltaFromToday,
   getIndiaTodayIso,
@@ -21,7 +22,7 @@ import {
   normalizeRtoKey,
 } from '../lib/financeMath.ts';
 import { parse3WLoansFile, parseHandLoansFile } from '../lib/excelImport.ts';
-import type { ThreeWheelerLoan } from '../types/finance.ts';
+import type { CollectionRecord, ThreeWheelerLoan } from '../types/finance.ts';
 
 // 2026-12-29T19:00:00Z == 2026-12-30 00:30 IST
 const IST_JUST_AFTER_MIDNIGHT = Date.parse('2026-12-29T19:00:00Z');
@@ -242,6 +243,127 @@ describe('Hand loans, investors, and contact utilities', () => {
     const unique = getUniqueCustomers([l1, l2]);
     expect(unique).toHaveLength(1);
     expect(getCustomerExposureSummary(unique[0].vehicles, IST_JUST_AFTER_MIDNIGHT).activeVehicles).toBe(2);
+  });
+
+  it('classifies borrower repeat history across all four risk ratings', () => {
+    // New Customer: active, on-time, < 3 EMIs paid, 0 late fees
+    const newLoan = makeLoan({
+      id: 'l-new',
+      status: 'Active',
+      nextDueDate: '2027-01-10',
+      emisPaid: 1,
+      lateFeeDue: 0,
+    });
+    expect(getBorrowerRepeatHistory([newLoan], [], IST_JUST_AFTER_MIDNIGHT)).toMatchObject({
+      rating: 'New Customer',
+      totalEmisPaid: 1,
+      overdueLoans: 0,
+      totalLateFees: 0,
+    });
+
+    // Good Payer via >= 3 EMIs paid on time
+    const goodActive = makeLoan({
+      id: 'l-good-a',
+      status: 'Active',
+      nextDueDate: '2027-01-10',
+      emisPaid: 3,
+      lateFeeDue: 0,
+    });
+    expect(getBorrowerRepeatHistory([goodActive], [], IST_JUST_AFTER_MIDNIGHT)).toMatchObject({
+      rating: 'Good Payer',
+      totalEmisPaid: 3,
+      overdueLoans: 0,
+    });
+
+    // Good Payer via closed loan with 0 late fees
+    const goodClosed = makeLoan({
+      id: 'l-good-c',
+      status: 'Closed',
+      emisPaid: 1,
+      lateFeeDue: 0,
+    });
+    expect(getBorrowerRepeatHistory([goodClosed], [], IST_JUST_AFTER_MIDNIGHT)).toMatchObject({
+      rating: 'Good Payer',
+      closedLoans: 1,
+    });
+
+    // Occasional Delay: <= 30d overdue or minor late fee (< ₹2,000)
+    const minorDelay = makeLoan({
+      id: 'l-delay',
+      status: 'Overdue',
+      nextDueDate: '2026-12-20', // 10 days overdue vs 2026-12-30 IST
+      lateFeeDue: 500,
+    });
+    expect(getBorrowerRepeatHistory([minorDelay], [], IST_JUST_AFTER_MIDNIGHT)).toMatchObject({
+      rating: 'Occasional Delay',
+      overdueLoans: 1,
+      maxOverdueDays: 10,
+      totalLateFees: 500,
+    });
+
+    // Occasional Delay via historical paid late fee on a closed loan
+    const paidFeeCollection: CollectionRecord = {
+      id: 'c-late-1',
+      receiptNumber: 'RF-1',
+      loanId: 'l-good-c',
+      loanNumber: 'RF-2026-0001',
+      firmName: 'Rameshwari Financiers',
+      borrowerName: 'Ramesh Pawar',
+      rtoNumber: 'MH 12 AB 1234',
+      date: '2026-05-10T10:00:00.000Z',
+      dueDate: '2026-05-01',
+      kind: 'Regular EMI',
+      mode: 'Cash',
+      totalAmount: 10300,
+      principalComponent: 8000,
+      interestComponent: 2000,
+      lateFeePaid: 300,
+      balanceAfter: 0,
+      referenceId: 'REF',
+      collectedBy: 'Agent',
+      note: '',
+    };
+    expect(
+      getBorrowerRepeatHistory([goodClosed], [paidFeeCollection], IST_JUST_AFTER_MIDNIGHT),
+    ).toMatchObject({
+      rating: 'Occasional Delay',
+      totalLateFees: 300,
+    });
+
+    // High Risk: > 30d overdue
+    const severeOverdue = makeLoan({
+      id: 'l-risk-1',
+      status: 'Overdue',
+      nextDueDate: '2026-11-20', // 40 days overdue
+      lateFeeDue: 0,
+    });
+    expect(getBorrowerRepeatHistory([severeOverdue], [], IST_JUST_AFTER_MIDNIGHT)).toMatchObject({
+      rating: 'High Risk',
+      maxOverdueDays: 40,
+    });
+
+    // High Risk: >= 2 overdue loans even if each is < 30d overdue
+    const twoOverdue = [
+      makeLoan({ id: 'l-o1', status: 'Overdue', nextDueDate: '2026-12-25', lateFeeDue: 0 }),
+      makeLoan({ id: 'l-o2', status: 'Overdue', nextDueDate: '2026-12-24', lateFeeDue: 0 }),
+    ];
+    expect(getBorrowerRepeatHistory(twoOverdue, [], IST_JUST_AFTER_MIDNIGHT)).toMatchObject({
+      rating: 'High Risk',
+      overdueLoans: 2,
+    });
+
+    // High Risk: combined unpaid + paid late fees >= ₹2,000
+    const feeLoan = makeLoan({
+      id: 'l-risk-fee',
+      status: 'Active',
+      nextDueDate: '2027-01-10',
+      lateFeeDue: 1500,
+    });
+    const feeCol: CollectionRecord = { ...paidFeeCollection, loanId: 'l-risk-fee', lateFeePaid: 500 };
+    expect(getBorrowerRepeatHistory([feeLoan], [feeCol], IST_JUST_AFTER_MIDNIGHT)).toMatchObject({
+      rating: 'High Risk',
+      totalLateFees: 2000,
+    });
   });
 });
 

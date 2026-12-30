@@ -23,11 +23,13 @@ import {
   formatINR,
   formatIndianDate,
   formatTelHref,
+  getBorrowerRepeatHistory,
   getCustomerExposureSummary,
   getCustomerVehicles,
   getLoanEmiProgress,
   getOverdueDays,
 } from '../lib/financeMath.ts';
+import { BorrowerHistoryBadge } from './BorrowerHistoryBadge.tsx';
 import {
   cloudGetLoanDocumentDataUrl,
   getCloudDocIdFromUrl,
@@ -256,9 +258,14 @@ export const CustomerPassbookView: React.FC<CustomerPassbookViewProps> = ({
     <div className="min-w-0 max-w-full space-y-5 sm:space-y-6">
       {/* Customer Switcher Toolbar (lets lender preview any borrower's real-time passbook) */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-4 sm:px-5 py-3.5 min-w-0">
-        <div className="text-xs text-slate-600 min-w-0">
-          <strong className="font-semibold text-slate-900">Customer Live Passbook</strong> · Viewing
-          real-time balance &amp; EMI schedule for:
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 min-w-0">
+          <span>
+            <strong className="font-semibold text-slate-900">Customer Live Passbook</strong> ·
+            Viewing real-time balance &amp; EMI schedule
+          </span>
+          <BorrowerHistoryBadge
+            history={getBorrowerRepeatHistory(customerVehicles, collections, nowMs)}
+          />
         </div>
         <select
           aria-label="Select customer passbook"

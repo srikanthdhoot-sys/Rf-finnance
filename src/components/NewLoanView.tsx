@@ -11,12 +11,14 @@ import {
   calculateLoanQuote,
   formatINR,
   formatIndianDate,
+  getBorrowerRepeatHistory,
   getCustomerIdentityKey,
   getDaysDeltaFromToday,
   getIndiaTodayIso,
   getUniqueCustomers,
   normalizeRtoKey,
 } from '../lib/financeMath.ts';
+import { BorrowerHistoryBadge } from './BorrowerHistoryBadge.tsx';
 
 import { cloudCreateLoan } from '../lib/cloudStore.ts';
 
@@ -416,20 +418,24 @@ export const NewLoanView: React.FC<NewLoanViewProps> = ({
                 </div>
 
                 {matchedCustomerProfile && (
-                  <div className="text-xs text-emerald-950 space-y-1">
-                    <div className="font-medium">
-                      KYC auto-filled for{' '}
-                      <strong>{matchedCustomerProfile.latestLoan.borrower.fullName}</strong> ·
-                      Currently has{' '}
-                      <strong className="font-mono">
-                        {matchedCustomerProfile.vehicles.length}{' '}
-                        {matchedCustomerProfile.vehicles.length === 1 ? 'vehicle' : 'vehicles'}
-                      </strong>{' '}
-                      (Active balance{' '}
-                      <strong className="font-mono tabular-nums">
-                        {formatINR(matchedCustomerProfile.combinedBalance)}
-                      </strong>
-                      )
+                  <div className="text-xs text-emerald-950 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">
+                        KYC auto-filled for{' '}
+                        <strong>{matchedCustomerProfile.latestLoan.borrower.fullName}</strong> ·{' '}
+                        <strong className="font-mono">
+                          {matchedCustomerProfile.vehicles.length}{' '}
+                          {matchedCustomerProfile.vehicles.length === 1 ? 'vehicle' : 'vehicles'}
+                        </strong>{' '}
+                        (Active balance{' '}
+                        <strong className="font-mono tabular-nums">
+                          {formatINR(matchedCustomerProfile.combinedBalance)}
+                        </strong>
+                        )
+                      </span>
+                      <BorrowerHistoryBadge
+                        history={getBorrowerRepeatHistory(matchedCustomerProfile.vehicles)}
+                      />
                     </div>
                     <div className="text-[11px] text-emerald-900/80">
                       Existing RTOs:{' '}

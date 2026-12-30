@@ -653,6 +653,112 @@ export function getCustomerExposureSummary(
   };
 }
 
+export type BorrowerHistoryRating = 'Good Payer' | 'Occasional Delay' | 'High Risk' | 'New Customer';
+
+export interface BorrowerHistorySummary {
+  rating: BorrowerHistoryRating;
+  totalLoans: number;
+  closedLoans: number;
+  totalEmisPaid: number;
+  overdueLoans: number;
+  maxOverdueDays: number;
+  totalLateFees: number;
+  reason: string;
+}
+
+/**
+ * Classifies a returning borrower's repayment track record across all of their loans.
+ */
+export function getBorrowerRepeatHistory(
+  customerLoans: ThreeWheelerLoan[],
+  allCollections: CollectionRecord[] = [],
+  nowMs: number = Date.now(),
+): BorrowerHistorySummary {
+  const loanIds = new Set(customerLoans.map((l) => l.id));
+  const closedLoans = customerLoans.filter((l) => l.status === 'Closed').length;
+  const totalEmisPaid = customerLoans.reduce((s, l) => s + Math.max(0, l.emisPaid || 0), 0);
+
+  let overdueLoans = 0;
+  let maxOverdueDays = 0;
+  let unpaidLateFees = 0;
+  for (const l of customerLoans) {
+    if (l.status !== 'Closed') {
+      const days = getOverdueDays(l, nowMs);
+      if (l.status === 'Overdue' || days > 0) {
+        overdueLoans += 1;
+        if (days > maxOverdueDays) maxOverdueDays = days;
+      }
+      unpaidLateFees += Math.max(0, l.lateFeeDue || 0);
+    }
+  }
+
+  const paidLateFees = allCollections
+    .filter((c) => loanIds.has(c.loanId))
+    .reduce((s, c) => s + Math.max(0, c.lateFeePaid || 0), 0);
+  const totalLateFees = roundINR(unpaidLateFees + paidLateFees);
+
+  if (overdueLoans >= 2 || maxOverdueDays > 30 || totalLateFees >= 2000) {
+    const parts: string[] = [];
+    if (overdueLoans >= 2) parts.push(`${overdueLoans} overdue loans`);
+    else if (maxOverdueDays > 30) parts.push(`${maxOverdueDays}d overdue`);
+    if (totalLateFees >= 2000) parts.push(`${formatINR(totalLateFees)} late fees`);
+    return {
+      rating: 'High Risk',
+      totalLoans: customerLoans.length,
+      closedLoans,
+      totalEmisPaid,
+      overdueLoans,
+      maxOverdueDays,
+      totalLateFees,
+      reason: parts.join(' · ') || 'High delinquency history',
+    };
+  }
+
+  if (overdueLoans > 0 || totalLateFees > 0) {
+    const parts: string[] = [];
+    if (maxOverdueDays > 0) parts.push(`${maxOverdueDays}d overdue`);
+    else if (overdueLoans > 0) parts.push(`${overdueLoans} overdue`);
+    if (totalLateFees > 0) parts.push(`${formatINR(totalLateFees)} late fee`);
+    return {
+      rating: 'Occasional Delay',
+      totalLoans: customerLoans.length,
+      closedLoans,
+      totalEmisPaid,
+      overdueLoans,
+      maxOverdueDays,
+      totalLateFees,
+      reason: parts.join(' · '),
+    };
+  }
+
+  if (closedLoans >= 1 || totalEmisPaid >= 3) {
+    const parts: string[] = [];
+    if (closedLoans >= 1) parts.push(`${closedLoans} closed`);
+    parts.push(`${totalEmisPaid} EMIs paid`);
+    return {
+      rating: 'Good Payer',
+      totalLoans: customerLoans.length,
+      closedLoans,
+      totalEmisPaid,
+      overdueLoans: 0,
+      maxOverdueDays: 0,
+      totalLateFees: 0,
+      reason: `${parts.join(' · ')} · 0 late`,
+    };
+  }
+
+  return {
+    rating: 'New Customer',
+    totalLoans: customerLoans.length,
+    closedLoans,
+    totalEmisPaid,
+    overdueLoans: 0,
+    maxOverdueDays: 0,
+    totalLateFees: 0,
+    reason: `${totalEmisPaid} EMI${totalEmisPaid === 1 ? '' : 's'} paid so far`,
+  };
+}
+
 export interface UniqueCustomerProfile {
   customerKey: string;
   latestLoan: ThreeWheelerLoan;

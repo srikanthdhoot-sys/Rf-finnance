@@ -61,9 +61,17 @@ async function verifyBearerToken(req) {
   }
 }
 
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(self), microphone=(), geolocation=()',
+};
+
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(body),
   });
@@ -204,7 +212,7 @@ function serveStatic(req, res, urlPath) {
   const safePath = path.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(distDir, safePath === '/' ? 'index.html' : safePath);
   if (!filePath.startsWith(distDir)) {
-    res.writeHead(403);
+    res.writeHead(403, SECURITY_HEADERS);
     res.end('Forbidden');
     return;
   }
@@ -214,6 +222,7 @@ function serveStatic(req, res, urlPath) {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME[ext] || 'application/octet-stream';
   res.writeHead(200, {
+    ...SECURITY_HEADERS,
     'content-type': contentType,
     'cache-control': ext === '.html' || path.basename(filePath) === 'sw.js' ? 'no-cache' : 'public, max-age=31536000, immutable',
   });
@@ -232,6 +241,9 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/loans/scan-register') {
     void handleScanRegister(req, res);
     return;
+  }
+  if (url.pathname.startsWith('/api/')) {
+    return sendJson(res, 404, { error: 'API endpoint not found.' });
   }
   serveStatic(req, res, url.pathname);
 });
