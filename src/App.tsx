@@ -40,6 +40,14 @@ import { BackupRestoreModal } from './components/BackupRestoreModal.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { OwnerEodSummaryModal } from './components/OwnerEodSummaryModal.tsx';
+import { WeeklyBackupBanner } from './components/WeeklyBackupBanner.tsx';
+import {
+  BACKUP_UPDATED_EVENT,
+  downloadPortfolioJsonBackup,
+  readBackupReminderStatus,
+  recordExcelBackupDownloaded,
+  snoozeBackupReminder,
+} from './lib/backupReminder.ts';
 
 const CollectionReceiptModal = lazy(() =>
   import('./components/CollectionReceiptModal.tsx').then((m) => ({
@@ -47,9 +55,16 @@ const CollectionReceiptModal = lazy(() =>
   })),
 );
 
-async function triggerFullExcelExport(portfolio: LenderPortfolioState, firm: string) {
+async function triggerFullExcelExport(
+  portfolio: LenderPortfolioState,
+  firm: string,
+  uid?: string,
+) {
   const { exportFullBusinessExcel } = await import('./lib/excelExport.ts');
   exportFullBusinessExcel(portfolio, firm);
+  if (uid && firm === 'All') {
+    recordExcelBackupDownloaded(uid);
+  }
 }
 
 const NewLoanView = lazy(() =>
@@ -122,6 +137,36 @@ export default function App() {
   const [eodSummaryFirm, setEodSummaryFirm] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [backupTick, setBackupTick] = useState(0);
+  const [downloadingBothBackup, setDownloadingBothBackup] = useState(false);
+
+  useEffect(() => {
+    const onBackupUpdated = () => setBackupTick((t) => t + 1);
+    window.addEventListener(BACKUP_UPDATED_EVENT, onBackupUpdated);
+    return () => window.removeEventListener(BACKUP_UPDATED_EVENT, onBackupUpdated);
+  }, []);
+
+  const backupReminderStatus = useMemo(() => {
+    if (!currentUser || !portfolio) return null;
+    const recordCount =
+      portfolio.loans.length +
+      portfolio.collections.length +
+      (portfolio.handLoans?.length ?? 0);
+    return readBackupReminderStatus(currentUser.uid, recordCount, nowMs);
+    // backupTick forces re-read from localStorage whenever a backup completes or is snoozed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, portfolio, nowMs, backupTick]);
+
+  const handleDownloadBothBackups = async () => {
+    if (!currentUser || !portfolio || downloadingBothBackup) return;
+    setDownloadingBothBackup(true);
+    try {
+      await triggerFullExcelExport(portfolio, 'All', currentUser.uid);
+      downloadPortfolioJsonBackup(currentUser.uid, portfolio);
+    } finally {
+      setDownloadingBothBackup(false);
+    }
+  };
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (u) => {
@@ -379,7 +424,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => void triggerFullExcelExport(portfolio, 'All')}
+            onClick={() => void triggerFullExcelExport(portfolio, 'All', currentUser.uid)}
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-[#0d6e5d]" />
@@ -536,7 +581,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    void triggerFullExcelExport(portfolio, 'All');
+                    void triggerFullExcelExport(portfolio, 'All', currentUser.uid);
                     setMobileMenuOpen(false);
                   }}
                   className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800 active:scale-[0.98]"
@@ -661,35 +706,48 @@ export default function App() {
           ) : (
             <>
               {activeNav === 'portfolio' && (
-                <PortfolioDashboardView
-                  uid={currentUser.uid}
-                  loans={portfolio.loans}
-                  collections={portfolio.collections}
-                  firms={portfolio.lender.firms}
-                  businessName={portfolio.lender.businessName}
-                  branchCity={portfolio.lender.branchCity}
-                  upiHandle={portfolio.lender.upiHandle}
-                  nowMs={nowMs}
-                  onDisburseNewLoan={() => {
-                    setNewLoanPrefill(null);
-                    setActiveNav('new-loan');
-                  }}
-                  onCollectEmiForLoan={(loanId) => handleOpenCollect(loanId, false)}
-                  onOpenCustomerPassbook={handleOpenPassbook}
-                  onSelectReceipt={(rec) => setActiveReceipt(rec)}
-                  onOpenOverdueQueue={() => setActiveNav('overdue')}
-                  onOpenManageFirms={() => setShowManageFirms(true)}
-                  onExportExcel={(firm) => void triggerFullExcelExport(portfolio, firm)}
-                  onOpenBulkImport={() => {
-                    setImportInitialMode('3w');
-                    setActiveNav('import');
-                  }}
-                  onOpenRegisterScanner={() => {
-                    setImportInitialMode('scan');
-                    setActiveNav('import');
-                  }}
-                  onOpenEodSummary={(firm) => setEodSummaryFirm(firm)}
-                />
+                <>
+                  {backupReminderStatus?.shouldShow && (
+                    <WeeklyBackupBanner
+                      status={backupReminderStatus}
+                      downloading={downloadingBothBackup}
+                      onDownloadBoth={() => void handleDownloadBothBackups()}
+                      onOpenBackupCenter={() => setShowBackupModal(true)}
+                      onSnooze={() => snoozeBackupReminder(currentUser.uid)}
+                    />
+                  )}
+                  <PortfolioDashboardView
+                    uid={currentUser.uid}
+                    loans={portfolio.loans}
+                    collections={portfolio.collections}
+                    firms={portfolio.lender.firms}
+                    businessName={portfolio.lender.businessName}
+                    branchCity={portfolio.lender.branchCity}
+                    upiHandle={portfolio.lender.upiHandle}
+                    nowMs={nowMs}
+                    onDisburseNewLoan={() => {
+                      setNewLoanPrefill(null);
+                      setActiveNav('new-loan');
+                    }}
+                    onCollectEmiForLoan={(loanId) => handleOpenCollect(loanId, false)}
+                    onOpenCustomerPassbook={handleOpenPassbook}
+                    onSelectReceipt={(rec) => setActiveReceipt(rec)}
+                    onOpenOverdueQueue={() => setActiveNav('overdue')}
+                    onOpenManageFirms={() => setShowManageFirms(true)}
+                    onExportExcel={(firm) =>
+                      void triggerFullExcelExport(portfolio, firm, currentUser.uid)
+                    }
+                    onOpenBulkImport={() => {
+                      setImportInitialMode('3w');
+                      setActiveNav('import');
+                    }}
+                    onOpenRegisterScanner={() => {
+                      setImportInitialMode('scan');
+                      setActiveNav('import');
+                    }}
+                    onOpenEodSummary={(firm) => setEodSummaryFirm(firm)}
+                  />
+                </>
               )}
 
               <Suspense fallback={<ViewLoadingFallback />}>

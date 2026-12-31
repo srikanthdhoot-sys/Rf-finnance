@@ -15,6 +15,10 @@ import {
   buildPortableBackupPayload,
   cloudRestoreBackupJson,
 } from '../lib/cloudStore.ts';
+import {
+  downloadPortfolioJsonBackup,
+  getLastJsonBackupKey,
+} from '../lib/backupReminder.ts';
 
 interface LocalSnapshotRecord {
   id: string;
@@ -37,10 +41,6 @@ const MAX_LOCAL_SNAPSHOTS = 5;
 
 function getSnapshotsKey(uid: string): string {
   return `rameshwari_cloud_snapshots_${uid}`;
-}
-
-function getLastDownloadKey(uid: string): string {
-  return `rameshwari_last_backup_download_at_${uid}`;
 }
 
 function formatBytes(bytes: number): string {
@@ -127,7 +127,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
   );
   const [lastDownloadAt, setLastDownloadAt] = useState<string>(() => {
     try {
-      return window.localStorage.getItem(getLastDownloadKey(uid)) || '';
+      return window.localStorage.getItem(getLastJsonBackupKey(uid)) || '';
     } catch {
       return '';
     }
@@ -145,25 +145,8 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
     setDownloading(true);
     setFeedback(null);
     try {
-      const text = buildPortableBackupPayload(portfolio);
-      const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      const safeBiz = (portfolio.lender.businessName || 'Finance-Book')
-        .replace(/[^a-zA-Z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-      a.download = `${safeBiz}-Backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-
-      const nowIso = new Date().toISOString();
+      const nowIso = downloadPortfolioJsonBackup(uid, portfolio);
       setLastDownloadAt(nowIso);
-      try {
-        window.localStorage.setItem(getLastDownloadKey(uid), nowIso);
-      } catch {
-        // Ignore storage error
-      }
       setFeedback({
         type: 'success',
         text: 'Full backup file downloaded. You can store it in Google Drive or WhatsApp as an offline copy.',
