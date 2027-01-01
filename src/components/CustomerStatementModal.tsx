@@ -10,6 +10,7 @@ import {
   buildWhatsAppUrl,
   formatINR,
   formatIndianDate,
+  getIndiaTodayIso,
   getLoanEmiProgress,
 } from '../lib/financeMath.ts';
 import { downloadCustomerStatementPdf } from '../lib/pdfExport.ts';
@@ -38,7 +39,7 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({
   const [includeSchedule, setIncludeSchedule] = useState(true);
   const [includeReceipts, setIncludeReceipts] = useState(true);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getIndiaTodayIso();
   const sortedReceipts = [...receipts].sort((a, b) => a.date.localeCompare(b.date));
   const totalReceiptAmount = sortedReceipts.reduce((s, r) => s + r.totalAmount, 0);
   const emiProgress = getLoanEmiProgress(loan);

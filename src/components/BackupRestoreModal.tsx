@@ -205,9 +205,13 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
       const counts = await cloudRestoreBackupJson(uid, pendingUpload.payload);
       setPendingUpload(null);
       onRestored();
+      const hlSuffix =
+        counts.handLoans > 0
+          ? `, ${counts.handLoans} hand loans (${counts.handLoanPayments} receipts)`
+          : '';
       setFeedback({
         type: 'success',
-        text: `Restored ${counts.loans} loans and ${counts.collections} EMI receipts to your cloud book. A safety snapshot of your previous data was saved first.`,
+        text: `Restored ${counts.loans} loans, ${counts.collections} EMI receipts${hlSuffix} to your cloud book. A safety snapshot of your previous data was saved first.`,
       });
     } catch (err) {
       setFeedback({

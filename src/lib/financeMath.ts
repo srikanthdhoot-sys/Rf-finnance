@@ -332,6 +332,29 @@ export function computeForeclosureAmount(loan: ThreeWheelerLoan): {
   };
 }
 
+/**
+ * Computes the restored loan remainingBalance when voiding a collection receipt.
+ * For Foreclosure receipts, compares against totalPayable minus remaining applied
+ * receipts so any early-closure rebate is fully restored instead of permanently lost.
+ */
+export function computeVoidedRemainingBalance(
+  loan: Pick<ThreeWheelerLoan, 'totalPayable' | 'remainingBalance'>,
+  voided: Pick<CollectionRecord, 'kind' | 'totalAmount' | 'lateFeePaid'>,
+  remainingCollections: Pick<CollectionRecord, 'totalAmount' | 'lateFeePaid'>[],
+): number {
+  const appliedVoided = Math.max(0, voided.totalAmount - (voided.lateFeePaid || 0));
+  const additive = roundINR(loan.remainingBalance + appliedVoided);
+  if (voided.kind !== 'Foreclosure') {
+    return Math.min(loan.totalPayable, additive);
+  }
+  const appliedRemaining = remainingCollections.reduce(
+    (sum, c) => sum + Math.max(0, c.totalAmount - (c.lateFeePaid || 0)),
+    0,
+  );
+  const fromLedger = Math.max(0, roundINR(loan.totalPayable - appliedRemaining));
+  return Math.min(loan.totalPayable, Math.max(additive, fromLedger));
+}
+
 export function buildEmiSchedule(
   loan: ThreeWheelerLoan,
   nowMs: number = Date.now(),
@@ -803,7 +826,7 @@ export function getUniqueCustomers(loans: ThreeWheelerLoan[]): UniqueCustomerPro
 export function buildMissingBackdatedCollectionsForLoan(
   loan: ThreeWheelerLoan,
   existingLoanReceipts: CollectionRecord[],
-  todayIso: string = new Date().toISOString().slice(0, 10),
+  todayIso: string = getIndiaTodayIso(),
 ): CollectionRecord[] {
   if (!loan.emisPaid || loan.emisPaid <= 0) return [];
   const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(loan.disbursementDate || '')
@@ -892,7 +915,7 @@ export function buildMissingBackdatedCollectionsForLoan(
 export function mergeBackdatedLoanCollections(
   loans: ThreeWheelerLoan[],
   collections: CollectionRecord[],
-  todayIso: string = new Date().toISOString().slice(0, 10),
+  todayIso: string = getIndiaTodayIso(),
 ): CollectionRecord[] {
   const byLoan = new Map<string, CollectionRecord[]>();
   for (const c of collections) {

@@ -1,5 +1,6 @@
 import type { LenderPortfolioState } from '../types/finance.ts';
 import { buildPortableBackupPayload } from './cloudStore.ts';
+import { getIndiaTodayIso } from './financeMath.ts';
 
 export const WEEKLY_BACKUP_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 export const BACKUP_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -187,7 +188,7 @@ export function downloadPortfolioJsonBackup(uid: string, portfolio: LenderPortfo
   const safeBiz = (portfolio.lender.businessName || 'Finance-Book')
     .replace(/[^a-zA-Z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  a.download = `${safeBiz}-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `${safeBiz}-Backup-${getIndiaTodayIso()}.json`;
   a.click();
   URL.revokeObjectURL(url);
 

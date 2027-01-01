@@ -15,6 +15,7 @@ import {
   computeForeclosureAmount,
   computeHandLoanLive,
   computeInvestorLive,
+  computeVoidedRemainingBalance,
   formatINR,
   formatIndianDate,
   formatTelHref,
@@ -26,6 +27,7 @@ import {
   normalizeRtoKey,
   roundINR,
 } from '../lib/financeMath.ts';
+import { getCurrentIndianFyStartYear } from '../lib/taxAccountantExport.ts';
 import { parse3WLoansFile, parseHandLoansFile } from '../lib/excelImport.ts';
 import {
   WEEKLY_BACKUP_INTERVAL_MS,
@@ -482,5 +484,43 @@ describe('Weekly backup reminder boundary cases', () => {
         nowMs: NOW_IST_MS,
       }),
     ).toMatchObject({ shouldShow: true, reason: 'never' });
+  });
+});
+
+describe('Foreclosure void rebate & IST financial year regressions', () => {
+  it('restores the full pre-foreclosure balance (including early-closure rebate) on void', () => {
+    // Loan totalPayable ₹1,20,000; 10 EMIs (₹1,00,000) paid earlier; remaining ₹20,000
+    // Foreclosed for ₹17,500 (₹2,500 rebate) + ₹500 late fee = ₹18,000 receipt -> balance now 0
+    const loanAfterForeclosure = makeLoan({
+      totalPayable: 120000,
+      remainingBalance: 0,
+      status: 'Closed',
+    });
+    const priorReceipts = [makeCollection({ id: 'c-prev', totalAmount: 100000, lateFeePaid: 0 })];
+    const foreclosureReceipt = makeCollection({
+      id: 'c-fc',
+      kind: 'Foreclosure',
+      totalAmount: 18000,
+      lateFeePaid: 500,
+    });
+    expect(
+      computeVoidedRemainingBalance(loanAfterForeclosure, foreclosureReceipt, priorReceipts),
+    ).toBe(20000);
+
+    // Regular EMI void adds back only applied amount (clamped to totalPayable)
+    const activeLoan = makeLoan({ totalPayable: 120000, remainingBalance: 110000 });
+    const regularReceipt = makeCollection({
+      kind: 'Regular EMI',
+      totalAmount: 10500,
+      lateFeePaid: 500,
+    });
+    expect(computeVoidedRemainingBalance(activeLoan, regularReceipt, [])).toBe(120000);
+  });
+
+  it('uses Asia/Kolkata date for Indian Financial Year start year across midnight IST', () => {
+    // 2026-03-31 18:00 UTC == 2026-03-31 23:30 IST -> FY 2025-26 (startYear 2025)
+    expect(getCurrentIndianFyStartYear(new Date('2026-03-31T18:00:00Z'))).toBe(2025);
+    // 2026-03-31 19:00 UTC == 2026-04-01 00:30 IST -> FY 2026-27 (startYear 2026)
+    expect(getCurrentIndianFyStartYear(new Date('2026-03-31T19:00:00Z'))).toBe(2026);
   });
 });

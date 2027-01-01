@@ -5,7 +5,7 @@ import type {
   EmiScheduleInstallment,
   ThreeWheelerLoan,
 } from '../types/finance.ts';
-import { formatIndianDate, getLoanEmiProgress } from './financeMath.ts';
+import { formatIndianDate, getIndiaTodayIso, getLoanEmiProgress } from './financeMath.ts';
 import { cloudGetLoanDocumentDataUrl } from './cloudStore.ts';
 
 function formatRs(value: number): string {
@@ -57,7 +57,7 @@ export function downloadCustomerStatementPdf(params: {
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getIndiaTodayIso();
 
   // Letterhead
   doc.setFont('helvetica', 'bold');
@@ -531,7 +531,7 @@ export async function downloadKycDocumentsPdf(params: {
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getIndiaTodayIso();
 
   const drawHeader = () => {
     pdf.setFont('helvetica', 'bold');

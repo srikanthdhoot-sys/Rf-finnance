@@ -309,7 +309,17 @@ export const RegisterScannerPanel: React.FC<RegisterScannerPanelProps> = ({
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { error?: string; rows?: Record<string, unknown>[]; pageNotes?: string } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        throw new Error(
+          res.ok
+            ? 'Scanner returned an unreadable response. Please retry.'
+            : `Scanner service temporarily unavailable (HTTP ${res.status}). Please retry in a moment.`,
+        );
+      }
       if (!res.ok) {
         throw new Error(data.error || 'Could not scan this register page.');
       }

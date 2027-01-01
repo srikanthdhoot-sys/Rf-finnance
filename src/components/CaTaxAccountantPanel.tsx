@@ -17,7 +17,7 @@ import type {
   OfficeCashbookEntry,
   ThreeWheelerLoan,
 } from '../types/finance.ts';
-import { formatINR, formatIndianDate } from '../lib/financeMath.ts';
+import { formatINR, formatIndianDate, getIndiaTodayIso } from '../lib/financeMath.ts';
 import {
   buildCaTaxReport,
   downloadCaTaxSummaryPdf,
@@ -59,7 +59,7 @@ export const CaTaxAccountantPanel: React.FC<CaTaxAccountantPanelProps> = ({
 
   const [periodMode, setPeriodMode] = useState<string>(fyOptions[0]?.id ?? 'ALL');
   const [customFrom, setCustomFrom] = useState<string>(fyOptions[0]?.startDate ?? '2025-04-01');
-  const [customTo, setCustomTo] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [customTo, setCustomTo] = useState<string>(() => getIndiaTodayIso());
   const [exportNote, setExportNote] = useState<string | null>(null);
 
   const activePeriod = useMemo(() => {

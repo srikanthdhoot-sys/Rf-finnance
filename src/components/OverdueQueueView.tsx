@@ -133,7 +133,7 @@ export const OverdueQueueView: React.FC<OverdueQueueViewProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {queue.map(({ loan, overdueDays, daysDelta }) => (
+            {queue.map(({ loan, overdueDays, daysDelta, emiBalanceDue }) => (
               <div
                 key={loan.id}
                 className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-6 py-4 transition-colors hover:bg-slate-50/70"
@@ -174,10 +174,11 @@ export const OverdueQueueView: React.FC<OverdueQueueViewProps> = ({
                 <div className="flex flex-wrap items-center gap-4 md:justify-end shrink-0">
                   <div className="text-left md:text-right font-mono tabular-nums">
                     <div className="text-sm font-semibold text-slate-900">
-                      {formatINR(loan.emiAmount + loan.lateFeeDue)}
+                      {formatINR(emiBalanceDue + loan.lateFeeDue)}
                     </div>
                     <div className="text-xs text-slate-500">
                       Due {formatIndianDate(loan.nextDueDate)}
+                      {emiBalanceDue < loan.emiAmount ? ' (part paid)' : ''}
                       {loan.lateFeeDue > 0 ? ` (+${formatINR(loan.lateFeeDue)} fee)` : ''}
                     </div>
                   </div>

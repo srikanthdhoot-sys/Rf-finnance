@@ -5,6 +5,7 @@ import {
   buildWhatsAppUrl,
   formatINR,
   formatIndianDate,
+  getIndiaTodayIso,
 } from '../lib/financeMath.ts';
 import { downloadNocClosureLetterPdf } from '../lib/pdfExport.ts';
 
@@ -28,7 +29,7 @@ export const NocClosureLetterModal: React.FC<NocClosureLetterModalProps> = ({
   const [rtoOffice, setRtoOffice] = useState(
     `Regional Transport Office (RTO), ${loan.borrower.city || branchCity}`,
   );
-  const [nocDate, setNocDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [nocDate, setNocDate] = useState(() => getIndiaTodayIso());
 
   const nocRefNumber = `NOC/${loan.loanNumber}/${nocDate.replace(/-/g, '').slice(2)}`;
   const closureDate = loan.lastPaymentDate || nocDate;

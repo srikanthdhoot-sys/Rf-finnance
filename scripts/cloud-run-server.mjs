@@ -78,7 +78,7 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function readJsonBody(req, maxBytes = 8 * 1024 * 1024) {
+function readJsonBody(req, maxBytes = 10 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -188,6 +188,11 @@ async function handleScanRegister(req, res) {
       },
     );
     if (!geminiResp.ok) {
+      if (geminiResp.status === 429) {
+        return sendJson(res, 429, {
+          error: 'Register Scanner is busy right now (rate limit reached). Please wait 30 seconds and try again.',
+        });
+      }
       return sendJson(res, 502, {
         error: 'Could not read this register page right now. Please try again.',
       });

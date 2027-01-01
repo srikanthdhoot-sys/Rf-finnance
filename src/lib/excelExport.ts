@@ -9,6 +9,7 @@ import type {
 import {
   computeHandLoanLive,
   formatIndianDate,
+  getIndiaTodayIso,
   getOverdueDays,
 } from './financeMath.ts';
 
@@ -226,7 +227,7 @@ export function exportFullBusinessExcel(
     'Hand Loan Receipts',
   );
 
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getIndiaTodayIso();
   const firmSlug =
     selectedFirm === 'All'
       ? 'All-Firms'
@@ -259,7 +260,7 @@ export function exportHandLoansExcel(
     ),
     'Hand Loan Receipts',
   );
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getIndiaTodayIso();
   const firmSlug =
     selectedFirm === 'All'
       ? 'All-Firms'
@@ -281,7 +282,7 @@ export function exportCollectionsExcel(
     ),
     '3W EMI Collections',
   );
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getIndiaTodayIso();
   const firmSlug =
     selectedFirm === 'All'
       ? 'All-Firms'
@@ -541,7 +542,7 @@ export function exportMonthlyProfitExcel(params: {
     'Firm-Wise Profit Summary',
   );
 
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getIndiaTodayIso();
   const firmSlug =
     selectedFirm === 'All'
       ? 'All-Firms'

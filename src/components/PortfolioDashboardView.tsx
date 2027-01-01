@@ -28,6 +28,7 @@ import {
   formatIndianDate,
   formatTelHref,
   getCustomerIdentityKey,
+  getDaysDeltaFromToday,
   getLoanEmiProgress,
   getOverdueDays,
   normalizeRtoKey,
@@ -147,15 +148,24 @@ export const PortfolioDashboardView: React.FC<PortfolioDashboardViewProps> = ({
   const metrics = useMemo(() => {
     const activeLoans = firmScopedLoans.filter((l) => l.status !== 'Closed');
     const overdueLoans = firmScopedLoans.filter(
-      (l) => l.status === 'Overdue' || getOverdueDays(l, nowMs) > 0,
+      (l) => l.status !== 'Closed' && l.remainingBalance > 0 && (l.status === 'Overdue' || getOverdueDays(l, nowMs) > 0),
     );
-    const dueSoonLoans = firmScopedLoans.filter((l) => l.status === 'Due Soon');
+    const dueSoonLoans = firmScopedLoans.filter((l) => {
+      if (l.status === 'Closed' || l.remainingBalance <= 0) return false;
+      if (l.status === 'Overdue' || getOverdueDays(l, nowMs) > 0) return false;
+      const days = getDaysDeltaFromToday(getLoanEmiProgress(l).effectiveNextDueDate, nowMs);
+      return days >= 0 && days <= 7;
+    });
 
     const totalDisbursed = firmScopedLoans.reduce((s, l) => s + l.principalAmount, 0);
     const totalPayableBook = firmScopedLoans.reduce((s, l) => s + l.totalPayable, 0);
     const liveOutstanding = firmScopedLoans.reduce((s, l) => s + l.remainingBalance, 0);
     const totalCollected = firmScopedLoans.reduce((s, l) => s + l.totalCollected, 0);
-    const overdueDueAmount = overdueLoans.reduce((s, l) => s + l.emiAmount + l.lateFeeDue, 0);
+    const overdueDueAmount = overdueLoans.reduce((s, l) => {
+      const progress = getLoanEmiProgress(l);
+      const emiDue = progress.partialPaidTowardNextEmi > 0 ? progress.nextEmiBalanceDue : l.emiAmount;
+      return s + emiDue + l.lateFeeDue;
+    }, 0);
     const recoveryPercent =
       totalPayableBook > 0 ? (totalCollected / totalPayableBook) * 100 : 0;
 

@@ -50,6 +50,7 @@ import {
   buildMissingBackdatedCollectionsForLoan,
   calculateLoanQuote,
   computeForeclosureAmount,
+  computeVoidedRemainingBalance,
   getDaysDeltaFromToday,
   getIndiaTodayIso,
   mergeBackdatedLoanCollections,
@@ -1031,6 +1032,24 @@ export async function cloudUpdateOfficeAndFirms(
           updatedAt: serverTimestamp(),
         });
       });
+
+      const handLoansToUpdate = (portfolio.handLoans ?? []).filter((hl) => renames.has(hl.firmName));
+      await runWithConcurrency(handLoansToUpdate, 6, async (hl) => {
+        await updateDoc(doc(db, 'users', uid, 'handLoans', hl.id), {
+          firmName: renames.get(hl.firmName)!,
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      const handLoanPaymentsToUpdate = (portfolio.handLoanPayments ?? []).filter((hp) =>
+        renames.has(hp.firmName),
+      );
+      await runWithConcurrency(handLoanPaymentsToUpdate, 6, async (hp) => {
+        await updateDoc(doc(db, 'users', uid, 'handLoanPayments', hp.id), {
+          firmName: renames.get(hp.firmName)!,
+          updatedAt: serverTimestamp(),
+        });
+      });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
@@ -1822,9 +1841,8 @@ export async function cloudVoidCollection(
     .filter((c) => c.id !== collectionRecord.id)
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const appliedAmount = Math.max(0, collectionRecord.totalAmount - (collectionRecord.lateFeePaid || 0));
   const newTotalCollected = Math.max(0, roundINR(loan.totalCollected - collectionRecord.totalAmount));
-  const newRemaining = Math.min(loan.totalPayable, roundINR(loan.remainingBalance + appliedAmount));
+  const newRemaining = computeVoidedRemainingBalance(loan, collectionRecord, remainingCols);
   const newLateFeeDue = roundINR(loan.lateFeeDue + (collectionRecord.lateFeePaid || 0));
 
   const scheduledPaidBefore = Math.max(0, roundINR(loan.totalPayable - loan.remainingBalance));
@@ -1888,27 +1906,26 @@ export async function cloudVoidCollection(
   }
 
   const cleanReason = clampStr(reason, 200, '');
-  if (cleanReason.length >= 3) {
-    const logId = makeSafeId('void');
-    try {
-      await setDoc(doc(db, 'users', uid, 'voidLogs', logId), {
-        id: logId,
-        ownerId: uid,
-        collectionId: sanitizeExistingId(collectionRecord.id, 'col'),
-        receiptNumber: clampStr(collectionRecord.receiptNumber, 40, 'UNKNOWN'),
-        loanId: sanitizeExistingId(loan.id, 'loan'),
-        loanNumber: clampStr(loan.loanNumber, 40, 'UNKNOWN'),
-        borrowerName: clampStr(collectionRecord.borrowerName || loan.borrower.fullName, 120, 'Borrower'),
-        firmName: clampStr(collectionRecord.firmName || loan.firmName, 100, DEFAULT_FIRMS[0]),
-        totalAmount: Math.max(0, roundINR(collectionRecord.totalAmount)),
-        reason: cleanReason,
-        voidedAt: new Date().toISOString(),
-        createdAt: serverTimestamp(),
-      });
-    } catch (logErr) {
-      // Non-blocking so voiding still succeeds if updated firestore.rules aren't deployed yet.
-      console.warn('Could not persist void audit log:', logErr);
-    }
+  const auditReason = cleanReason.length >= 3 ? cleanReason : 'Receipt voided by owner';
+  const logId = makeSafeId('void');
+  try {
+    await setDoc(doc(db, 'users', uid, 'voidLogs', logId), {
+      id: logId,
+      ownerId: uid,
+      collectionId: sanitizeExistingId(collectionRecord.id, 'col'),
+      receiptNumber: clampStr(collectionRecord.receiptNumber, 40, 'UNKNOWN'),
+      loanId: sanitizeExistingId(loan.id, 'loan'),
+      loanNumber: clampStr(loan.loanNumber, 40, 'UNKNOWN'),
+      borrowerName: clampStr(collectionRecord.borrowerName || loan.borrower.fullName, 120, 'Borrower'),
+      firmName: clampStr(collectionRecord.firmName || loan.firmName, 100, DEFAULT_FIRMS[0]),
+      totalAmount: Math.max(0, roundINR(collectionRecord.totalAmount)),
+      reason: auditReason,
+      voidedAt: new Date().toISOString(),
+      createdAt: serverTimestamp(),
+    });
+  } catch (logErr) {
+    // Non-blocking so voiding still succeeds if updated firestore.rules aren't deployed yet.
+    console.warn('Could not persist void audit log:', logErr);
   }
 }
 
@@ -2738,6 +2755,8 @@ export function buildPortableBackupPayload(portfolio: LenderPortfolioState): str
         officeCashbook: portfolio.officeCashbook ?? [],
         investors: portfolio.investors ?? [],
         investorPayouts: portfolio.investorPayouts ?? [],
+        handLoans: portfolio.handLoans ?? [],
+        handLoanPayments: portfolio.handLoanPayments ?? [],
       },
     },
     null,
@@ -2748,7 +2767,7 @@ export function buildPortableBackupPayload(portfolio: LenderPortfolioState): str
 export async function cloudRestoreBackupJson(
   uid: string,
   rawPayload: Record<string, unknown>,
-): Promise<{ loans: number; collections: number }> {
+): Promise<{ loans: number; collections: number; handLoans: number; handLoanPayments: number }> {
   const p = (
     rawPayload?.portfolio && typeof rawPayload.portfolio === 'object'
       ? rawPayload.portfolio
@@ -2772,9 +2791,19 @@ export async function cloudRestoreBackupJson(
   };
 
   try {
-    // 1. Delete existing child collections first, then parent collections (per-doc so rules never exceed 1,000 expressions)
+    // 1. Delete existing child collections first, then parent collections (per-doc so rules never exceed 1,000 expressions).
+    // Note: immutable voidLogs are intentionally preserved for audit integrity.
     activeOp = OperationType.DELETE;
-    for (const sub of ['collections', 'investorPayouts', 'cashbook', 'documents', 'loans', 'investors'] as const) {
+    for (const sub of [
+      'collections',
+      'handLoanPayments',
+      'investorPayouts',
+      'cashbook',
+      'documents',
+      'handLoans',
+      'loans',
+      'investors',
+    ] as const) {
       activePath = `users/${uid}/${sub}`;
       const snap = await getDocs(
         query(collection(db, 'users', uid, sub), where('ownerId', '==', uid), limit(2000)),
@@ -2923,7 +2952,62 @@ export async function cloudRestoreBackupJson(
       }
     });
 
-    return { loans: preparedLoans.length, collections: preparedCollections.length };
+    // 4d. Write parent hand loans
+    activePath = `users/${uid}/handLoans`;
+    const handLoanIdMap = new Map<string, string>();
+    const usedHandLoanIds = new Set<string>();
+    const preparedHandLoans: { safeId: string; payload: Record<string, unknown> }[] = [];
+    for (const rawHl of p.handLoans ?? []) {
+      if (!rawHl || typeof rawHl !== 'object') continue;
+      const safeId = allocUniqueId(rawHl.id, 'hl', usedHandLoanIds);
+      if (typeof rawHl.id === 'string' && rawHl.id) {
+        handLoanIdMap.set(rawHl.id, safeId);
+      }
+      preparedHandLoans.push({
+        safeId,
+        payload: sanitizeHandLoanForCreate(uid, { ...rawHl, id: safeId }),
+      });
+    }
+    await runWithConcurrency(preparedHandLoans, 4, async ({ safeId, payload }) => {
+      try {
+        await setDoc(doc(db, 'users', uid, 'handLoans', safeId), payload);
+      } catch (docErr) {
+        handleFirestoreError(docErr, OperationType.CREATE, `users/${uid}/handLoans/${safeId}`);
+      }
+    });
+
+    // 4e. Write child hand loan payments
+    activePath = `users/${uid}/handLoanPayments`;
+    const usedHandLoanPaymentIds = new Set<string>();
+    const preparedHandLoanPayments: { safeId: string; payload: Record<string, unknown> }[] = [];
+    for (const rawHlp of p.handLoanPayments ?? []) {
+      if (!rawHlp || typeof rawHlp !== 'object') continue;
+      const mappedHlId = handLoanIdMap.get(rawHlp.handLoanId);
+      if (!mappedHlId) continue;
+      const safeId = allocUniqueId(rawHlp.id, 'hlp', usedHandLoanPaymentIds);
+      preparedHandLoanPayments.push({
+        safeId,
+        payload: sanitizeHandLoanPaymentForCreate(uid, {
+          ...rawHlp,
+          id: safeId,
+          handLoanId: mappedHlId,
+        }),
+      });
+    }
+    await runWithConcurrency(preparedHandLoanPayments, 4, async ({ safeId, payload }) => {
+      try {
+        await setDoc(doc(db, 'users', uid, 'handLoanPayments', safeId), payload);
+      } catch (docErr) {
+        handleFirestoreError(docErr, OperationType.CREATE, `users/${uid}/handLoanPayments/${safeId}`);
+      }
+    });
+
+    return {
+      loans: preparedLoans.length,
+      collections: preparedCollections.length,
+      handLoans: preparedHandLoans.length,
+      handLoanPayments: preparedHandLoanPayments.length,
+    };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('{"error":')) {
       throw error;
@@ -3137,7 +3221,11 @@ export async function cloudRecordHandLoanPayment(
     );
     await writer.update(doc(db, 'users', uid, 'handLoans', handLoan.id), {
       remainingPrincipal: nextRemaining,
-      lastInterestSettledDate: interestPaid > 0 ? payDay : handLoan.lastInterestSettledDate,
+      lastInterestSettledDate:
+        interestPaid > 0 &&
+        (!handLoan.lastInterestSettledDate || payDay > handLoan.lastInterestSettledDate)
+          ? payDay
+          : handLoan.lastInterestSettledDate,
       totalInterestPaid: roundINR(handLoan.totalInterestPaid + interestPaid),
       totalPrincipalPaid: roundINR(handLoan.totalPrincipalPaid + principalPaid),
       status: nextStatus,
@@ -3155,6 +3243,7 @@ export async function cloudVoidHandLoanPayment(
   handLoan: HandLoan,
   payment: HandLoanPayment,
   allPaymentsForLoan: HandLoanPayment[],
+  reason?: string,
 ): Promise<void> {
   const nextRemaining = Math.min(
     handLoan.principalAmount,
@@ -3192,6 +3281,28 @@ export async function cloudVoidHandLoanPayment(
     await writer.flush();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${uid}/handLoanPayments/${payment.id}`);
+  }
+
+  const cleanReason = clampStr(reason, 200, '');
+  const auditReason = cleanReason.length >= 3 ? cleanReason : 'Hand loan payment voided by owner';
+  const logId = makeSafeId('void');
+  try {
+    await setDoc(doc(db, 'users', uid, 'voidLogs', logId), {
+      id: logId,
+      ownerId: uid,
+      collectionId: sanitizeExistingId(payment.id, 'hlp'),
+      receiptNumber: clampStr(payment.receiptNumber, 40, 'HL-RCP'),
+      loanId: sanitizeExistingId(handLoan.id, 'hl'),
+      loanNumber: clampStr(handLoan.loanNumber, 40, 'HL-001'),
+      borrowerName: clampStr(payment.borrowerName || handLoan.borrowerName, 120, 'Borrower'),
+      firmName: clampStr(payment.firmName || handLoan.firmName, 100, DEFAULT_FIRMS[0]),
+      totalAmount: Math.max(0, roundINR(payment.totalAmount)),
+      reason: auditReason,
+      voidedAt: new Date().toISOString(),
+      createdAt: serverTimestamp(),
+    });
+  } catch (logErr) {
+    console.warn('Could not persist hand loan void audit log:', logErr);
   }
 }
 

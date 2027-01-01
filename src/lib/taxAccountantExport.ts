@@ -8,7 +8,12 @@ import type {
   OfficeCashbookEntry,
   ThreeWheelerLoan,
 } from '../types/finance.ts';
-import { computeHandLoanLive, formatIndianDate, getOverdueDays } from './financeMath.ts';
+import {
+  computeHandLoanLive,
+  formatIndianDate,
+  getIndiaTodayIso,
+  getOverdueDays,
+} from './financeMath.ts';
 
 export interface FinancialYearOption {
   id: string; // e.g. 'FY2025-26' or 'ALL' or 'CUSTOM'
@@ -119,8 +124,9 @@ export interface CaTaxReportData {
 }
 
 export function getCurrentIndianFyStartYear(nowDate = new Date()): number {
-  const year = nowDate.getFullYear();
-  const month = nowDate.getMonth() + 1; // 1-12
+  const istIso = getIndiaTodayIso(nowDate.getTime());
+  const year = Number(istIso.slice(0, 4));
+  const month = Number(istIso.slice(5, 7)); // 1-12
   return month >= 4 ? year : year - 1;
 }
 
@@ -550,7 +556,7 @@ export function buildCaTaxReport(params: {
     periodSlug,
     startDate,
     endDate,
-    generatedIso: new Date().toISOString().slice(0, 10),
+    generatedIso: getIndiaTodayIso(),
     firmRows,
     monthlyRows,
     modeRows,
