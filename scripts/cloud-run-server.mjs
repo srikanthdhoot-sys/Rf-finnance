@@ -209,9 +209,20 @@ async function handleScanRegister(req, res) {
 }
 
 function serveStatic(req, res, urlPath) {
-  const safePath = path.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, '');
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(urlPath);
+  } catch {
+    res.writeHead(400, {
+      ...SECURITY_HEADERS,
+      'content-type': 'text/plain; charset=utf-8',
+    });
+    res.end('Bad Request');
+    return;
+  }
+  const safePath = path.normalize(decodedPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(distDir, safePath === '/' ? 'index.html' : safePath);
-  if (!filePath.startsWith(distDir)) {
+  if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) {
     res.writeHead(403, SECURITY_HEADERS);
     res.end('Forbidden');
     return;
@@ -230,7 +241,17 @@ function serveStatic(req, res, urlPath) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    res.writeHead(400, {
+      ...SECURITY_HEADERS,
+      'content-type': 'text/plain; charset=utf-8',
+    });
+    res.end('Bad Request');
+    return;
+  }
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return sendJson(res, 200, {
       ok: true,
